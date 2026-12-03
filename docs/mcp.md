@@ -49,7 +49,7 @@ Tools, grouped:
 | FX | FX chains, `set_fx_param` (formatted values like `"-16.00 dB"` work), `get_fx_param_automation` and automation writes |
 | Batch | `batch` runs several commands in one undo block |
 | Capture | post-FX stem capture |
-| Drums | `profile_track`, `riff_grid`, `insert_groove` |
+| Drums | `profile_track`, `riff_grid`, `count_grid` (a counting like `3+3+5+5` as lane rows; inserts nothing), `insert_groove` |
 | Drum transcription | `transcribe_drums`, `get_drum_transcription`, `insert_drum_transcription` (optional [local runtime](transcription.md)) |
 | Parts | `insert_riff` (one guitar or bass part), `cut_band` (the four-track jam, per-leg results), `humanize_take` (dynamics and micro-timing on an existing take, `--follow-lead` included) |
 | Closed loop | `verify_change` (one mutation with measured pre/post proof, see [Verify](verify.md)), `tune_param` (search a parameter until a measured target like "bass LUFS-I down 3 dB" is hit) |

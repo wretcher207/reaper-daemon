@@ -1359,6 +1359,34 @@ def cmd_band(args):
     return rc_total
 
 
+def cmd_count(args):
+    """Turn a counting like 3+3+5+5 (or a .phrase.json from the web app) into
+    DSL lane rows. Prints only: nothing is sent to REAPER."""
+    skill_dir = os.path.join(args.bridge_root, "skills", "drum-apparatus")
+    if not os.path.isdir(skill_dir):
+        print(f"[count] ERROR: drum skill not found at {skill_dir}", file=sys.stderr)
+        return 1
+    cmd = [sys.executable, "-m", "drumgen.counting"]
+    if args.phrase:
+        cmd.append(args.phrase)
+    if args.file:
+        cmd += ["--file", os.path.abspath(args.file)]
+    if args.bars is not None:
+        cmd += ["--bars", str(args.bars)]
+    cmd += ["--steps-per-bar", str(args.steps_per_bar), "--reset", str(args.reset)]
+    for part in args.part or []:
+        cmd += ["--part", part]
+    r = subprocess.run(cmd, cwd=skill_dir, capture_output=True, text=True, timeout=60)
+    if r.stdout:
+        print(r.stdout.rstrip())
+    if r.returncode != 0:
+        print(r.stderr.rstrip() or "[count] failed", file=sys.stderr)
+        return 1
+    print("\n[count] Paste the rows into a DSL section, then: "
+          "reaperd.py groove <dsl> --track <name>")
+    return 0
+
+
 def cmd_riff(args):
     """Read a guitar stem's transients into a proposed kick grid (David's step 1).
 
@@ -2003,6 +2031,19 @@ def build_parser():
     s.add_argument("--replace", action="store_true",
                    help="clear the track from --position before inserting")
     s.set_defaults(func=cmd_shred)
+
+    s = sub.add_parser("count",
+                       help="turn a counting like 3+3+5+5 into DSL lane rows")
+    s.add_argument("phrase", nargs="?", help='short form, e.g. "3+3+5+5"')
+    s.add_argument("--file", help="a .phrase.json exported from the Drum Apparatus web app")
+    s.add_argument("--bars", type=int, help="bars to fill (default 1, or the file's own)")
+    s.add_argument("--steps-per-bar", type=int, default=16,
+                   help="16 for 4/4, 12 for 3/4, 14 for 7/8, 20 for 5/4 (default 16)")
+    s.add_argument("--reset", default="loop",
+                   help="start the phrase over every N bars, or 'loop' (default)")
+    s.add_argument("--part", action="append", metavar="BLOCK.lane=cells",
+                   help="give a block its own cells on a lane, e.g. A.kick=x.x; repeatable")
+    s.set_defaults(func=cmd_count)
 
     s = sub.add_parser("riff",
                        help="read a guitar stem's transients into a proposed kick grid")

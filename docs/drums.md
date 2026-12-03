@@ -58,7 +58,37 @@ python3 reaperd.py profile song.rpp guitar-di --start-bar 32 --max-seconds 10
 - Prefer the DI track. Distortion flattens the decay contrast that separates
   open notes from palm mutes.
 
-MCP clients get the same steps as `profile_track`, `riff_grid`, and
+## Counting blocks
+
+Odd groupings like `3+3+5+5` are a quick way to name a kick pattern. `count`
+lays one out as lane rows for the groove DSL:
+
+```bash
+python3 reaperd.py count "3+3+5+5" --bars 4
+python3 reaperd.py count "3+3+3+3+3" --bars 4 --reset loop    # 15 against 16
+python3 reaperd.py count "3+3+5+5" --part A.kick=x.x --part B.china=X
+python3 reaperd.py count --file riff.phrase.json --bars 8
+```
+
+- Blocks are 1 to 32 steps. `(3+3+2)x2` repeats a group. Blocks of the same
+  length share a letter (A, B, C) in order of first appearance.
+- Blocks run end to end across the bars. `--reset N` starts over every N bars;
+  the default `loop` lets an odd phrase cross the bar line.
+- With no `--part`, the kick hits the first step of every block and no other
+  lane is written. A part gives one block its own cells on any DSL lane.
+- `--steps-per-bar` is 16 for 4/4, 12 for 3/4, 14 for 7/8, 20 for 5/4.
+- `--file` reads a phrase exported from the Drum Apparatus web app (Phrase
+  Builder, Export phrase file). The file carries every lane with modifiers
+  applied. Velocities are not carried over: the engine sets its own.
+- It prints rows and inserts nothing. Paste them into a DSL section and use
+  `groove`.
+
+`riff` prints the counting it finds under each kick row, so a riff can be
+named as a count and corrected as one. The layout rules are the same as the
+web app's, pinned by a shared test file
+(`skills/drum-apparatus/tests/fixtures/counting_vectors.json`).
+
+MCP clients get the same steps as `profile_track`, `riff_grid`, `count_grid`, and
 `insert_groove`. The two analysis tools parse the `.rpp` on disk, so save the
 project first. On an unsaved project they describe stale material and say so.
 
