@@ -427,19 +427,31 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
     for run in fills:
         peak = None
         last_by_pitch = {}
+        raw = {}
         for n in run:
-            f = family_of(n)
-            _, lo, hi = band.get(f, band["other"])
             v = new_vel[n["index"]]
             if peak is not None and v < peak:
                 v = peak                       # non-decreasing: the crescendo
             lp = last_by_pitch.get(n["pitch"])
             if lp is not None and v - lp < 2:
                 v = lp + 2                     # same drum: not the same value twice
-            v = _clamp(v, lo, hi)
-            new_vel[n["index"]] = v
+            raw[n["index"]] = v
             peak = max(peak, v) if peak is not None else v
             last_by_pitch[n["pitch"]] = v
+        # A long fill climbs past the top of a narrow band (Monarch toms are
+        # 101-115). Clamping it there flattened the end into a plateau, and the
+        # no-repeat backstop then knocked the last hit DOWN. Instead, squeeze
+        # the climb to fit the band, so it still rises all the way to the end.
+        by_band = {}
+        for n in run:
+            _, lo, hi = band.get(family_of(n), band["other"])
+            by_band.setdefault((lo, hi), []).append(n["index"])
+        for (lo, hi), idxs in by_band.items():
+            base = min(raw[i] for i in idxs)
+            top = max(raw[i] for i in idxs)
+            scale = (hi - base) / (top - base) if top > hi > base else 1.0
+            for i in idxs:
+                new_vel[i] = _clamp(base + (raw[i] - base) * scale, lo, hi)
 
     # ---- golden rule: no drummer hits the same drum at the same velocity twice
     # in a row. Enforce a real gap between consecutive hits on the SAME pitch,
