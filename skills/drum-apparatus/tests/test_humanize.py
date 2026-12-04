@@ -1,5 +1,6 @@
 """Tests for drumgen.humanize: the after-the-fact humanize pass."""
 from drumgen.catalog import load_maps
+from drumgen.groovekit import VOICE_PROFILE
 from drumgen.humanize import (plan_humanize, pitch_families, detect_fills,
                               ROLE_FAMILY, FAMILY_BAND)
 
@@ -169,7 +170,7 @@ def test_cymbals_do_not_all_pile_at_the_ceiling():
     out = plan_humanize(notes, PPQ, map_name="RS Monarch",
                         kit_map=load_maps()["RS Monarch"], amount=25)
     vels = [e["velocity"] for e in out["edits"]]
-    ceiling = FAMILY_BAND["crash"][2]
+    ceiling = VOICE_PROFILE["RS Monarch"]["crash_vel"][1]   # the kit's own top, not the generic one
     at_ceiling = sum(1 for v in vels if v >= ceiling)
     assert at_ceiling <= len(vels) * 0.1        # not a pile
     assert len(set(vels)) >= 8                    # real spread
@@ -221,7 +222,7 @@ def test_long_fill_does_not_pile_at_the_ceiling():
                         kit_map=load_maps()["RS Monarch"], amount=25)
     vel = [e["velocity"] for e in sorted(out["edits"], key=lambda e: e["index"])]
     assert all(vel[i] >= vel[i - 1] for i in range(1, len(vel)))   # still builds
-    hi = FAMILY_BAND["tom"][2]
+    hi = VOICE_PROFILE["RS Monarch"]["tom_vel"][1]
     assert sum(1 for v in vel if v >= hi) <= 2                     # no ceiling plateau
     assert vel[-1] == max(vel)
 
