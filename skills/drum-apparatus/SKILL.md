@@ -90,6 +90,14 @@ audio before drumming.
     Apparatus web app (Phrase Builder, Export phrase file): every lane, with
     his modifiers already applied. The web app's velocities are dropped; the
     engine humanizes as usual.
+  - **Stamp** (`python3 reaperd.py stamp ...`, MCP `stamp_phrase`) writes a
+    phrase onto a bar range of a take that is ALREADY there: `replace`,
+    `merge` or `gate`, kick or any other lane. Run it only when David asks for
+    it on a named take and range. Kick and snare down means the backbone is
+    locked, and stamp is how HE reopens it. Always show him the preview (the
+    default) and get a yes before `--apply`. There is no default mode: if he
+    did not say which, ask. It never touches his own notes' velocities, and it
+    does not save the project.
   - "block 1 is silent" means the riff starts after the downbeat. Check
     `offset_steps` before trusting a count that opens with a silent block.
 

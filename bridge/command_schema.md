@@ -1086,6 +1086,30 @@ stay valid through confirmation. Results carry `applied`, `confirmed`, `invalid`
 The `reaperd humanize` CLI is the intended caller: it reads the take, plans the
 pass with `drumgen.humanize` (the shared taste model), and ships the edits here.
 
+### stamp_notes
+
+Delete notes by take index and insert new ones, in one undo block. The write
+path of `reaperd stamp`. `apply_note_edits` can only change notes that exist;
+this adds and removes.
+
+```json
+{ "target_track_name": "Monarch-kit", "note_count": 801,
+  "delete": [12, 13, 20],
+  "insert": [ {"ppq": 7680, "end_ppq": 7800, "pitch": 24, "velocity": 104, "channel": 0} ] }
+```
+
+`note_count` is required: if the take no longer holds that many notes the write
+is refused (`TAKE_CHANGED`). Any bad row (`STAMP_INVALID`) changes nothing.
+After writing, the take is re-read and must hold exactly the surviving notes
+plus the inserted ones, matched by tick, pitch and velocity, or the command
+fails `STAMP_UNCONFIRMED`. Results carry `deleted`, `inserted`,
+`note_count_before`, `note_count_after`.
+
+`get_midi_notes` takes an optional `"bar_grid": {"start_bar": 9, "bars": 4}`
+(bars 1-based) and then also returns `bar_grid`: each bar's `ppq`, `end_ppq`,
+`num` and `denom` in the take's ticks, plus `item.start_ppq` / `item.end_ppq`.
+That is how a caller places new notes by bar and step.
+
 ---
 
 ## Actions and scripts

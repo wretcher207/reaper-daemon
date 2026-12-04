@@ -1401,6 +1401,31 @@ local function command_get_midi_notes(command)
   if payload.include_note_names ~= false then
     data.note_names = note_name_lookup(track, notes)
   end
+  -- Optional bar grid: where each requested bar starts and ends in this take's
+  -- ticks, with its time signature. A caller that places NEW notes by bar and
+  -- step needs this; note rows alone say nothing about an empty bar.
+  if type(payload.bar_grid) == "table" then
+    local first = math.floor(tonumber(payload.bar_grid.start_bar) or 0)
+    local count = math.floor(tonumber(payload.bar_grid.bars) or 0)
+    if first < 1 or count < 1 or count > 512 then
+      error("BAD_PAYLOAD: bar_grid needs start_bar >= 1 and bars 1-512")
+    end
+    local item_start = data.item.start_seconds
+    data.item.start_ppq = math.floor(reaper.MIDI_GetPPQPosFromProjTime(take, item_start) + 0.5)
+    data.item.end_ppq = math.floor(
+      reaper.MIDI_GetPPQPosFromProjTime(take, item_start + data.item.length_seconds) + 0.5)
+    local grid = {}
+    for bar = first, first + count - 1 do
+      local _, qn_start, qn_end, num, denom = reaper.TimeMap_GetMeasureInfo(0, bar - 1)
+      grid[#grid + 1] = {
+        bar = bar,
+        ppq = math.floor(reaper.MIDI_GetPPQPosFromProjQN(take, qn_start) + 0.5),
+        end_ppq = math.floor(reaper.MIDI_GetPPQPosFromProjQN(take, qn_end) + 0.5),
+        num = num, denom = denom,
+      }
+    end
+    data.bar_grid = grid
+  end
   return data
 end
 
@@ -4799,6 +4824,105 @@ handlers.apply_note_edits = function(command)
     verified_note = "Every applied edit was re-read by take index; velocity and " ..
       "note-start matched. Note-off (end) is advisory on one-shot drums; " ..
       end_drift .. " end(s) were trimmed by REAPER overlap correction.",
+  }
+end
+end
+
+-- stamp_notes: delete notes by take index and insert new ones, in one undo
+-- block. apply_note_edits can only move or re-velocity notes that exist; a
+-- stamp (write a phrase onto a bar range of a take) has to add and remove.
+-- Index addressing is safe for the same reason as apply_note_edits: the caller
+-- reads the take and writes straight back, and `note_count` (required here)
+-- refuses the write if the take moved in between.
+do
+handlers.stamp_notes = function(command)
+  local payload = command.payload or {}
+  local deletes = type(payload.delete) == "table" and payload.delete or {}
+  local inserts = type(payload.insert) == "table" and payload.insert or {}
+  if #deletes == 0 and #inserts == 0 then
+    error("BAD_PAYLOAD: stamp_notes needs delete (take indices) and/or insert " ..
+      "({ppq, end_ppq, pitch, velocity, channel?})")
+  end
+  if payload.note_count == nil then
+    error("BAD_PAYLOAD: stamp_notes requires note_count from the get_midi_notes " ..
+      "read it was built from")
+  end
+
+  local take, track, track_index = midi_take_for(payload)
+  local before = read_midi_notes(take)
+  if math.floor(tonumber(payload.note_count) or -1) ~= #before then
+    error("TAKE_CHANGED: the take now holds " .. #before .. " notes but this " ..
+      "request was built from " .. math.floor(tonumber(payload.note_count) or -1) ..
+      "; re-read with get_midi_notes and rebuild. Nothing was changed.")
+  end
+
+  local by_index = {}
+  for _, n in ipairs(before) do by_index[n.index] = n end
+  local doomed, del_list = {}, {}
+  for row, raw in ipairs(deletes) do
+    local idx = math.floor(tonumber(raw) or -1)
+    if not by_index[idx] or doomed[idx] then
+      error("STAMP_INVALID: delete row " .. row .. " (index " .. tostring(raw) ..
+        ") is out of range or repeated; nothing was changed.")
+    end
+    doomed[idx] = true
+    del_list[#del_list + 1] = idx
+  end
+  local plan = {}
+  for row, e in ipairs(inserts) do
+    local ok = type(e) == "table"
+    local np = ok and math.floor((tonumber(e.ppq) or -1) + 0.5) or -1
+    local ne = ok and math.floor((tonumber(e.end_ppq) or -1) + 0.5) or -1
+    local pitch = ok and math.floor(tonumber(e.pitch) or -1) or -1
+    local vel = ok and math.floor(tonumber(e.velocity) or -1) or -1
+    local chan = ok and math.floor(tonumber(e.channel) or 0) or 0
+    if np < 0 or ne <= np or pitch < 0 or pitch > 127 or vel < 1 or vel > 127
+        or chan < 0 or chan > 15 then
+      error("STAMP_INVALID: insert row " .. row .. " needs ppq >= 0, end_ppq > ppq, " ..
+        "pitch 0-127, velocity 1-127, channel 0-15; nothing was changed.")
+    end
+    plan[#plan + 1] = { ppq = np, end_ppq = ne, pitch = pitch, velocity = vel, channel = chan }
+  end
+
+  -- Highest index first: deleting a note shifts every index above it.
+  table.sort(del_list, function(a, b) return a > b end)
+  for _, idx in ipairs(del_list) do reaper.MIDI_DeleteNote(take, idx) end
+  for _, n in ipairs(plan) do
+    reaper.MIDI_InsertNote(take, false, false, n.ppq, n.end_ppq, n.channel, n.pitch,
+      n.velocity, true)
+  end
+  reaper.MIDI_Sort(take)
+  reaper.UpdateArrange()
+
+  -- Confirm against a fresh read: every survivor still there, every new note
+  -- present at its tick, pitch and velocity, and nothing else.
+  local after = read_midi_notes(take)
+  local want = {}
+  local function key(n) return n.ppq .. ":" .. n.pitch .. ":" .. n.velocity end
+  for _, n in ipairs(before) do
+    if not doomed[n.index] then want[key(n)] = (want[key(n)] or 0) + 1 end
+  end
+  for _, n in ipairs(plan) do want[key(n)] = (want[key(n)] or 0) + 1 end
+  local wrong = 0
+  for _, n in ipairs(after) do
+    local k = key(n)
+    if want[k] and want[k] > 0 then want[k] = want[k] - 1 else wrong = wrong + 1 end
+  end
+  for _, left in pairs(want) do wrong = wrong + left end
+  if wrong > 0 or #after ~= #before - #del_list + #plan then
+    error("STAMP_UNCONFIRMED: the take did not read back as planned (" .. wrong ..
+      " note(s) off, " .. #after .. " notes where " .. (#before - #del_list + #plan) ..
+      " were expected). The edit is inside one undo block; one REAPER undo reverts it.")
+  end
+
+  local _, track_name = reaper.GetTrackName(track, "")
+  return {
+    track = { index = track_index, name = track_name },
+    deleted = #del_list,
+    inserted = #plan,
+    note_count_before = #before,
+    note_count_after = #after,
+    confirmed = true,
   }
 end
 end
