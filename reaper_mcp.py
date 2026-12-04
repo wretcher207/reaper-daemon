@@ -764,6 +764,38 @@ def tool_riff_grid(args):
     return _saved_project_result("riff", project, track, proc)
 
 
+def tool_count_grid(args):
+    phrase, path = args.get("phrase"), args.get("file")
+    if bool(phrase) == bool(path):
+        return _error_result(
+            "COUNT_ARGS", "count_grid needs ONE source: phrase (a short form "
+            "like 3+3+5+5) or file (a .phrase.json from the web app)")
+    argv = ["-m", "drumgen.counting"]
+    argv += [str(phrase)] if phrase else ["--file", os.path.abspath(str(path))]
+    if args.get("bars") is not None:
+        argv += ["--bars", str(args["bars"])]
+    if args.get("steps_per_bar") is not None:
+        argv += ["--steps-per-bar", str(args["steps_per_bar"])]
+    if args.get("reset") is not None:
+        argv += ["--reset", str(args["reset"])]
+    parts = args.get("parts") or {}
+    if not isinstance(parts, dict):
+        return _error_result("COUNT_ARGS", "parts must be an object like "
+                             '{"A": {"kick": "x.x"}}')
+    for label, lanes in parts.items():
+        if not isinstance(lanes, dict):
+            return _error_result("COUNT_ARGS", f"parts.{label} must be an object "
+                                 "of lane: cells")
+        for lane, cells in lanes.items():
+            argv += ["--part", f"{label}.{lane}={cells}"]
+    proc, err = _run_drum_module("count", argv, 60)
+    if err:
+        return err
+    return _text(json.dumps({
+        "ok": True, "analysis": "count", "reads_live_reaper_state": False,
+        "inserted": False, "rows": (proc.stdout or "").rstrip()}, indent=1))
+
+
 def _render_sender(dry_run=False):
     """The `sender` seam reaperd's render/humanize path takes, wired to this
     server's own envelope so `dry_run` still works. Signature is fixed by
@@ -1753,7 +1785,11 @@ TOOLS = [
                         "every pick attack into a kick (gallops/triplets). The "
                         "grid is anchored to item time 0, so a stem whose "
                         "downbeat sits a step off reads a 16th early — check the "
-                        "first render. Transcribe the row the user picks into a "
+                        "first render. Under each row is the COUNTING it found "
+                        "(e.g. 3+3+5+5): name it to the user, since a count is "
+                        "quicker to correct than sixteen cells, and use "
+                        "count_grid to lay a corrected count back out. "
+                        "Transcribe the row the user picks into a "
                         "DSL, then insert_groove."),
         "inputSchema": _schema({
             "project": {"type": "string",
@@ -1765,6 +1801,42 @@ TOOLS = [
                           "description": "First bar to read, 0-indexed (default 0)."},
         }, required=["project", "track"]),
         "handler": tool_riff_grid,
+    },
+    {
+        "name": "count_grid",
+        "description": ("Turn a counting like 3+3+5+5 into drum DSL lane rows. "
+                        "Blocks are laid end to end across the bars, so an odd "
+                        "phrase (15 steps against a 16-step bar) runs across the "
+                        "bar line unless reset restarts it. With no parts the only "
+                        "lane is the kick, hitting the first step of every block; "
+                        "parts give a block its own cells per lane. Or pass file: "
+                        "a .phrase.json exported from the Drum Apparatus web app, "
+                        "which carries a whole phrase. PURE: reads nothing from "
+                        "REAPER and inserts nothing. The rows are a proposal the "
+                        "user corrects; paste them into a DSL section and use "
+                        "insert_groove. It never adds a snare unless parts or the "
+                        "file has one. riff_grid reports the counting it finds in "
+                        "a guitar stem, which is the usual way to get the phrase."),
+        "inputSchema": _schema({
+            "phrase": {"type": "string",
+                       "description": "Short form, e.g. \"3+3+5+5\" or \"(3+3+2)x2\". "
+                                      "Blocks are 1 to 32 steps."},
+            "file": {"type": "string",
+                     "description": "Absolute path to a .phrase.json, instead of phrase."},
+            "bars": {"type": "integer",
+                     "description": "Bars to fill (default 1, or the file's own loop)."},
+            "steps_per_bar": {"type": "integer",
+                              "description": "16 for 4/4 (default), 12 for 3/4, "
+                                             "14 for 7/8, 20 for 5/4."},
+            "reset": {"description": "Start the phrase over every N bars, or "
+                                     "\"loop\" (default) to let it run."},
+            "parts": {"type": "object",
+                      "description": "Per block, per lane cells, e.g. "
+                                     "{\"A\": {\"kick\": \"x.x\"}, "
+                                     "\"B\": {\"china\": \"X\"}}. Cells: "
+                                     "x hit, X accent, o ghost, f flam, . rest."},
+        }),
+        "handler": tool_count_grid,
     },
     {
         "name": "insert_groove",
