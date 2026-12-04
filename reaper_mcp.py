@@ -961,6 +961,39 @@ def tool_humanize_take(args):
     return _text(json.dumps(body, indent=1), is_error=(rc != 0))
 
 
+def tool_stamp_phrase(args):
+    """A counting phrase onto a bar range of a drum take that already exists."""
+    track = args.get("track")
+    if not track or not isinstance(track, str):
+        return _text("stamp_phrase needs a 'track' name", is_error=True)
+    parts = args.get("parts")
+    if parts is not None and not (isinstance(parts, dict) and all(
+            isinstance(v, dict) for v in parts.values())):
+        return _text('stamp_phrase: parts must look like {"A": {"kick": "x.x"}}',
+                     is_error=True)
+    lanes = args.get("lanes")
+    if lanes is not None and not isinstance(lanes, list):
+        return _text("stamp_phrase: lanes must be a list of lane names", is_error=True)
+    if not reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True):
+        return _error_result(
+            "REAPER_DOWN",
+            "no fresh bridge heartbeat: REAPER is not running or the bridge "
+            "never loaded. The take was not read and nothing was written.")
+    rc, lines, summary = reaperd.stamp_take(
+        BRIDGE_ROOT, track=track, mode=args.get("mode"),
+        start_bar=args.get("start_bar"), bars=args.get("bars"),
+        phrase=args.get("phrase"), file=args.get("file"),
+        reset=args.get("reset", "loop"), parts=parts, lanes=lanes,
+        item_index=args.get("item_index"), map_name=args.get("map"),
+        seed=args.get("seed", 20260827), apply=args.get("apply") is True,
+        sender=_render_sender(False))
+    body = {"ok": rc == 0, "report": "\n".join(lines),
+            "applied": bool(summary and summary.get("applied"))}
+    if summary is not None:
+        body["summary"] = summary
+    return _text(json.dumps(body, indent=1), is_error=(rc != 0))
+
+
 def tool_insert_groove(args):
     dsl_text = args.get("dsl_text")
     dsl_path = args.get("dsl_path")
@@ -1992,6 +2025,56 @@ TOOLS = [
                                     "description": "With follow_lead: the last bar the user humanized (1-based). Default: auto-detect the first flat bar."},
         }, ["track"]),
         "handler": tool_humanize_take,
+    },
+    {
+        "name": "stamp_phrase",
+        "description": ("Write a counting phrase (3+3+5+5, or a .phrase.json from "
+                        "the Drum Apparatus web app) onto a bar range of a drum "
+                        "take that is ALREADY on a track. Three modes, no default: "
+                        "replace (remove the lane's notes in range, write the "
+                        "phrase), merge (keep them, add the phrase on empty "
+                        "steps), gate (keep only notes that land on the phrase, "
+                        "add nothing). Each lane touches only its own drum, only "
+                        "inside the range; other drums, CC data and everything "
+                        "outside stay as they are. New notes are humanized by the "
+                        "shared model and separated from their neighbours by the "
+                        "golden rule; notes the user already has are NEVER "
+                        "re-velocitied or moved. WITHOUT apply:true IT ONLY "
+                        "PREVIEWS: it returns each bar before and after and "
+                        "writes nothing. Show the user that preview and get a yes "
+                        "before calling again with apply:true. Use it only when "
+                        "the user asks to stamp a named take and range: once kick "
+                        "and snare are down the backbone is locked, and this is "
+                        "how the USER reopens it. With apply it MUTATES the "
+                        "project (one undo step). It never saves the project."),
+        "inputSchema": _schema({
+            "track": {"type": "string", "description": "Exact name of the drum track."},
+            "mode": {"type": "string", "enum": ["replace", "merge", "gate"],
+                     "description": "Required. Ask the user if they did not say."},
+            "start_bar": {"type": "integer",
+                          "description": "First bar, 1-based as REAPER shows it."},
+            "bars": {"type": "integer", "description": "How many bars."},
+            "phrase": {"type": "string", "description": "Short form, e.g. \"3+3+5+5\"."},
+            "file": {"type": "string",
+                     "description": "Absolute path to a .phrase.json, instead of phrase."},
+            "reset": {"description": "Start the phrase over every N bars, or "
+                                     "\"loop\" (default)."},
+            "parts": {"type": "object",
+                      "description": "Per block, per lane cells, e.g. "
+                                     "{\"A\": {\"kick\": \"x.x\"}, "
+                                     "\"B\": {\"china\": \"X\"}}."},
+            "lanes": {"type": "array", "items": {"type": "string"},
+                      "description": "Which of the phrase's lanes to stamp. "
+                                     "Default: all it has."},
+            "item_index": {"type": "integer",
+                           "description": "Which item on the track. Default: the only item."},
+            "map": {"type": "string",
+                    "description": "Drum-kit map. Default: the take's own MIDI note names."},
+            "seed": {"type": "integer", "description": "RNG seed; a run is reproducible."},
+            "apply": {"type": "boolean",
+                      "description": "true writes it. Omitted or false previews only."},
+        }, ["track", "mode", "start_bar", "bars"]),
+        "handler": tool_stamp_phrase,
     },
     {
         "name": "verify_change",

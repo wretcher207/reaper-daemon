@@ -88,8 +88,40 @@ named as a count and corrected as one. The layout rules are the same as the
 web app's, pinned by a shared test file
 (`skills/drum-apparatus/tests/fixtures/counting_vectors.json`).
 
-MCP clients get the same steps as `profile_track`, `riff_grid`, `count_grid`, and
-`insert_groove`. The two analysis tools parse the `.rpp` on disk, so save the
+## Stamp a phrase onto an existing take
+
+`stamp` writes a counting phrase onto a bar range of a drum take that is
+already in the project, and leaves everything else alone.
+
+```bash
+# preview: prints each bar before and after, writes nothing
+python3 reaperd.py stamp --track Drums --phrase "3+3+5+5" --start-bar 9 --bars 4 --mode replace
+# the same again with --apply writes it
+python3 reaperd.py stamp --track Drums --phrase "3+3+5+5" --start-bar 9 --bars 4 --mode replace --apply
+# other drums, and a whole phrase from the web app
+python3 reaperd.py stamp --track Drums --phrase "3+3+5+5" --part B.china=X --lanes china --start-bar 9 --bars 4 --mode merge
+python3 reaperd.py stamp --track Drums --file riff.phrase.json --start-bar 9 --bars 4 --mode replace
+```
+
+- `--mode` is required. `replace` removes the lane's notes in the range and
+  writes the phrase. `merge` keeps them and adds the phrase on empty steps.
+  `gate` keeps only the notes that land on the phrase and adds nothing.
+- Each lane touches only its own drum, only inside the range. Other drums, CC
+  data and everything outside the range are not read back any differently.
+- `--start-bar` is 1-based, as REAPER shows it. The range must sit inside the
+  drum item and all its bars must be the same length (4/4 is 16 steps, 7/8 is
+  14); a range that mixes lengths is refused with the bar named.
+- `--lanes kick,china` picks which of the phrase's lanes to stamp. Default: all
+  it has. A plain phrase has only a kick lane unless `--part` adds more.
+- New notes get their velocity and micro-timing from the humanize model and
+  are separated from their neighbours by the golden rule. Notes already in the
+  take are never re-velocitied or moved.
+- The kit comes from `--map`, or from the take's own MIDI note names. A take
+  with no note names needs `--map`.
+- One undo step. The project is not saved.
+
+MCP clients get the same steps as `profile_track`, `riff_grid`, `count_grid`,
+`insert_groove`, and `stamp_phrase`. The two analysis tools parse the `.rpp` on disk, so save the
 project first. On an unsaved project they describe stale material and say so.
 
 ## Humanize an existing take
