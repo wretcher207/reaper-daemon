@@ -1526,7 +1526,7 @@ def humanize_take(br, *, track, item_index=None, amount=25, map_name=None,
                              timeout_ms=timeout_ms, resolve=False, repair=False)
     _skill_path(br)
     try:
-        from drumgen.humanize import plan_humanize  # noqa: E402
+        from drumgen.humanize import plan_humanize, match_map  # noqa: E402
         from drumgen.catalog import load_maps       # noqa: E402
         from drumgen import learn as drumlearn      # noqa: E402
         from drumgen import goldenrule              # noqa: E402
@@ -1559,6 +1559,14 @@ def humanize_take(br, *, track, item_index=None, amount=25, map_name=None,
             return 1, [f"[humanize] unknown map {map_name!r}; "
                        f"try: {', '.join(sorted(maps))}"], None
         kit_map = maps[map_name]
+    else:
+        # No map named: if the take's own note names are a known kit, use that
+        # kit's velocity rules instead of the generic ones.
+        maps = load_maps()
+        map_name = match_map(note_names, maps)
+        if map_name:
+            kit_map = maps[map_name]
+            lines.append(f"[humanize] kit recognised from its note names: {map_name}")
 
     if follow_lead:
         # Follow David's lead: the hand he already put on this take is the spec,
