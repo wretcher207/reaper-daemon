@@ -1197,13 +1197,14 @@ def render_groove(br, *, dsl_path=None, dsl_text=None, track=None, kit_map=None,
 
 def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
                  bars_file=None, low_string=None, position=None, replace=False,
-                 sender=None, tag=None, bass_map=None):
+                 sender=None, tag=None, bass_map=None, guitar_root=None):
     """Render one humanized guitar/bass part and insert it. Returns (rc, message).
     Shared by `cmd_shred`, `band`'s three string legs, and the MCP tool."""
     tag = tag or f"shred/{part}"
     shredgen, midi, gen = _shred_gen_argv(
         br, part=part, track=track, seed=seed, map_name=map_name, tempo=tempo,
-        riff=riff, bars_file=bars_file, low_string=low_string, bass_map=bass_map)
+        riff=riff, bars_file=bars_file, low_string=low_string, bass_map=bass_map,
+        guitar_root=guitar_root)
     if not os.path.isfile(shredgen):
         return 1, f"[{tag}] ERROR: guitar engine not found at {shredgen}"
     if bars_file and not os.path.isfile(bars_file):
@@ -1241,9 +1242,14 @@ def render_band(br, *, guitar_l, guitar_r, bass, drums, riff=None, bars_file=Non
     for part, track, seed in (("guitar", guitar_l, seeds[0]),
                               ("guitar", guitar_r, seeds[1]),
                               ("bass", bass, seeds[2])):
+        # --low-string on a guitar leg is that guitar's MIDI root. On the bass
+        # leg the same number is the guitar root to derive from, not the bass
+        # MIDI note. An absolute bass MIDI still goes through shred --low-string.
         rc, msg = render_shred(br, part=part, track=track, seed=seed,
                                map_name=map_name, tempo=tempo, riff=riff,
-                               bars_file=bars_file, low_string=low_string,
+                               bars_file=bars_file,
+                               low_string=None if part == "bass" else low_string,
+                               guitar_root=low_string if part == "bass" else None,
                                position=position, replace=replace, sender=sender,
                                tag=f"band/{track}", bass_map=bass_map)
         results.append((rc, msg))
@@ -1302,7 +1308,7 @@ def cmd_jam(args):
 
 
 def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
-                    low_string, bass_map=None):
+                    low_string, bass_map=None, guitar_root=None):
     """Build the (shredgen_path, midi_path, argv) for one guitar/bass render.
     Shared by `shred` (one part) and `band` (all four)."""
     shredgen = os.path.join(br, "skills", "guitar-apparatus", "shredgen.py")
@@ -1312,6 +1318,8 @@ def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
     gen += ["--bars-file", bars_file] if bars_file else ["--riff", riff]
     if low_string is not None:
         gen += ["--low-string", str(low_string)]
+    if guitar_root is not None:
+        gen += ["--guitar-root", str(guitar_root)]
     if bass_map:
         gen += ["--bass-map", bass_map]
     return shredgen, midi, gen

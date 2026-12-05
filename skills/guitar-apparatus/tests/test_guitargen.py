@@ -409,6 +409,42 @@ def test_umansky_resends_finger_after_ghost():
     assert 0 in ks[ks.index(3) + 1:]
 
 
+def test_nolly_does_not_inherit_guitar_slides():
+    g = riffs.make_spec(["E......~G......."], "argent_e", timing_sigma=0.0)
+    b = riffs.bass_from_guitar(g)
+    assert all(not h.get("slide") for h in b["hits"])
+    played = sorted(_played(perform(b, b["map"], seed=1, is_bass=True)[0]),
+                    key=lambda e: e["tick"])
+    assert [e["pitch"] for e in played] == [
+        b["low_string_override"], b["low_string_override"] + 3]
+    for a, c in zip(played, played[1:]):
+        assert a["tick"] + a["dur"] <= c["tick"]
+
+
+def test_bass_low_string_flag_replaces_the_derived_root(tmp_path):
+    import shredgen
+    from guitargen.smf import parse_smf
+    out = tmp_path / "bass.mid"
+    rc = shredgen.main(["--part", "bass", "--riff", "demo", "--low-string", "45",
+                        "--seed", "1", "--out", str(out)])
+    assert rc == 0
+    notes = parse_smf(out.read_bytes())["notes"]
+    # demo bass is all roots (no chord tokens); the flag is the bass MIDI note
+    assert notes and {n["pitch"] for n in notes} == {45}
+
+
+def test_guitar_root_derives_the_bass_when_low_string_is_absent(tmp_path):
+    import shredgen
+    from composer import artic
+    from guitargen.smf import parse_smf
+    out = tmp_path / "bass.mid"
+    rc = shredgen.main(["--part", "bass", "--riff", "demo", "--guitar-root", "33",
+                        "--seed", "1", "--out", str(out)])
+    assert rc == 0
+    notes = parse_smf(out.read_bytes())["notes"]
+    assert {n["pitch"] for n in notes} == {artic.matched_bass_root(33, "nolly")}
+
+
 def test_umansky_slide_sends_force_string_before_the_note():
     from composer import artic
     g = riffs.make_spec(["x......~f......."], "argent_e", timing_sigma=0.0)

@@ -221,7 +221,10 @@ def bass_from_guitar(spec, bass_map=None):
         art = h["art"] if umansky else art_map.get(h["art"], "mute")
         hit = {"step": h["step"], "interval": interval, "art": art,
                "len_steps": h.get("len_steps", 1), "hold": h.get("hold", False)}
-        if h.get("slide"):
+        # Nolly has no slides. Copying the guitar's `~` made perform() hold
+        # the previous bass note across the next attack. Only a slide-capable
+        # bass (Umansky) inherits the flag.
+        if h.get("slide") and umansky:
             hit["slide"] = True
         hits.append(hit)
     out = {"ppq": spec["ppq"], "steps_per_bar": spec["steps_per_bar"],

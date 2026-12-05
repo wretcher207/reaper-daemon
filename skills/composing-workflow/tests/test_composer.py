@@ -71,12 +71,16 @@ def test_default_roots_agree_on_sounding_pitch():
     assert artic.sounding_midi(gp, "argent") == artic.sounding_midi(bp, "umansky")
 
 
-def test_legato_keyswitches_follow_legato_tags_only():
+def test_legato_stays_on_through_the_note_a_legato_tag_lands_on():
     ev, _ = artic.render("4lg 4sus 8pm", instrument="argent", bpm=BPM, jitter_ms=0, seed=1)
-    pitches = [e["pitch"] for e in ev if e.get("ks")]
-    assert artic.ARGENT_KS["legato_on"] in pitches
-    assert artic.ARGENT_KS["legato_off"] in pitches
-    assert pitches.index(114) < pitches.index(115)
+    played = [e for e in ev if not e.get("ks")]
+    off = [e for e in ev if e.get("ks") and e["pitch"] == artic.ARGENT_KS["legato_off"]]
+    on = [e for e in ev if e.get("ks") and e["pitch"] == artic.ARGENT_KS["legato_on"]]
+    assert on and on[0]["time"] <= played[0]["time"]
+    # 115 is the first picked note (the palm mute), not the sustain the legato lands on
+    assert len(off) == 1
+    assert off[0]["time"] >= played[2]["time"]
+    assert off[0]["time"] > played[1]["time"]
     plain, _ = artic.render("4pm 4pm 8pm", instrument="argent", bpm=BPM, jitter_ms=0)
     assert all(e["pitch"] not in (114, 115) for e in plain if e.get("ks"))
 

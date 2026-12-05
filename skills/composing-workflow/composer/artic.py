@@ -297,6 +297,7 @@ def render(text, *, instrument, bpm, swing=0.5, seed=1, lean_ms=0.0,
     notes, total = parse(text)
     ev, cur = [], None
     legato_on = None
+    prev_legato = False
     for i, n in enumerate(notes):
         if n["tag"] not in tags:
             raise ValueError(f"{instrument}: unknown tag {n['tag']!r}")
@@ -331,19 +332,23 @@ def render(text, *, instrument, bpm, swing=0.5, seed=1, lean_ms=0.0,
             if n["accent"]:
                 mid = vhi - 2
             v = round(min(vhi, max(vlo, rng.gauss(mid, (vhi - vlo) / 8))))
-        # Legato mode is on by default (114). Send it only when a legato tag
-        # needs the engine in that state, and 115 only when leaving it, so a
-        # plain chug phrase does not flip the library default.
+        # Legato mode is on by default (114). A legato tag overlaps the NEXT
+        # note, so the destination attack still needs legato on — turning it
+        # off at that onset makes the hammer a fresh pick. 115 waits until a
+        # note that is neither a legato source nor the note one lands on.
+        # A phrase with no legato tags does not send 115.
         if gtr:
-            want_legato = n["tag"] in LEGATO_TAGS
-            if want_legato and legato_on is not True:
+            outgoing = n["tag"] in LEGATO_TAGS
+            needs_legato = outgoing or prev_legato
+            if needs_legato and legato_on is not True:
                 ev.append(dict(time=t, duration=0.02, pitch=ARGENT_KS["legato_on"],
                                velocity=ARGENT_LEGATO_VEL, ks=True))
                 legato_on = True
-            elif not want_legato and legato_on is True:
+            elif not needs_legato and legato_on is True:
                 ev.append(dict(time=t, duration=0.02, pitch=ARGENT_KS["legato_off"],
                                velocity=ARGENT_LEGATO_VEL, ks=True))
                 legato_on = False
+            prev_legato = outgoing
         if rule == "slide" and not gtr:
             # Umansky slide is this note's articulation; the force-string key
             # has to land at or before it. Guitar slides are retimed below,

@@ -338,7 +338,10 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         nxt = planned[i + 1] if i + 1 < len(planned) else None
         if nxt is None:
             continue
-        slur = nxt.pitch != p.pitch and (nxt.slide or (
+        # Bass never slurs, including a Nolly line that inherited a guitar
+        # slide flag. Umansky slides are a keyswitch plus force-string, not
+        # an overlapping hammer.
+        slur = (not is_bass) and nxt.pitch != p.pitch and (nxt.slide or (
             legato and p.art in _LEGATO_ARTS and nxt.art in _LEGATO_ARTS
             and (nxt.tick - p.tick) <= LEGATO_MAX_GAP * step_ticks))
         if slur:
