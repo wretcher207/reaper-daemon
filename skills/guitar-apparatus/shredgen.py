@@ -49,19 +49,34 @@ def main(argv=None):
     ap.add_argument("--bars-file", help="text file, one 16-char bar per line")
     ap.add_argument("--part", choices=["guitar", "bass"], default="guitar")
     ap.add_argument("--map", default="argent_e", help="guitar tuning map")
+    ap.add_argument("--bass-map", default=None,
+                    help="bass map for --part bass (default: the guitar map's "
+                         "bass_map). nolly_e, nolly_csharp, umansky_b, umansky_csharp")
     ap.add_argument("--seed", type=int, default=0x5152)
     ap.add_argument("--low-string", type=int, default=None,
-                    help="override the map's low-string MIDI note (probe result)")
+                    help="override the rendered part's low-string MIDI note "
+                         "(probe result). On bass this wins over the derived root.")
+    ap.add_argument("--guitar-root", type=int, default=None,
+                    help="guitar MIDI root to derive the bass from, when --part bass. "
+                         "Ignored when --low-string is also set.")
     ap.add_argument("--tempo", type=int, default=120)
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
     try:
         gspec = _guitar_spec(args)
+        gspec["tempo"] = args.tempo
         is_bass = args.part == "bass"
-        spec = bass_from_guitar(gspec) if is_bass else gspec
+        # A probe spec already set low_string_override to 0 (absolute MIDI).
+        # Leave that alone. Anything else is a riff root.
+        if is_bass and args.guitar_root is not None and gspec.get("low_string_override") != 0:
+            gspec["low_string_override"] = args.guitar_root
+        spec = bass_from_guitar(gspec, bass_map=args.bass_map) if is_bass else gspec
         map_name = spec.get("map", args.map)
-        if args.low_string is not None and "low_string_override" not in spec:
+        # --low-string is the rendered part's own MIDI root. On bass it replaces
+        # the derived root; bass_from_guitar always sets the key, so this must
+        # overwrite rather than skip when the key is already present.
+        if args.low_string is not None and spec.get("low_string_override") != 0:
             spec["low_string_override"] = args.low_string
         events, info = perform(spec, map_name, seed=args.seed, is_bass=is_bass)
     except (ValueError, KeyError, FileNotFoundError) as exc:

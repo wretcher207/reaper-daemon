@@ -387,6 +387,40 @@ def _fatigue_factor(pos, run_len):
     return 0.20 * frac  # fraction of (base-1) to subtract
 
 
+def pull_apart(v, prev, lo, hi, gap=4):
+    """Move `v` at least `gap` away from `prev`, staying inside [lo, hi].
+
+    This is the render() golden-rule nudge. A wide band (every Monarch voice)
+    still separates by `gap`. A band too narrow to hold `gap` used to pin both
+    hits on the same bound — an exact repeat. When any other velocity exists,
+    the result is at least 2 apart (or 1, if the band is only one wide).
+    """
+    lo, hi = int(lo), int(hi)
+    if prev is None:
+        return max(lo, min(hi, v))
+    if abs(v - prev) < gap:
+        v = prev + gap if v >= prev else prev - gap
+    v = max(lo, min(hi, v))
+    if abs(v - prev) < gap:
+        v = prev - gap if prev >= hi - (gap - 1) else prev + gap
+        v = max(lo, min(hi, v))
+    # The file stores an integer velocity. Compare those integers, not the
+    # pre-round floats: 100.4 and 100.0 both become 100, and a fallback that
+    # measures distance from 100.4 can miss the free neighbor at 101.
+    emitted = int(round(max(lo, min(hi, v))))
+    prev_emitted = int(round(max(lo, min(hi, prev))))
+    if emitted == prev_emitted and hi > lo:
+        need = 2 if (hi - lo) >= 2 else 1
+        best = None
+        for cand in range(lo, hi + 1):
+            dist = abs(cand - prev_emitted)
+            if dist >= need and (best is None or dist < abs(best - prev_emitted)):
+                best = cand
+        if best is not None:
+            return best
+    return v
+
+
 def render(sections, params, rng):
     """Render parsed sections into MIDI events with full humanization.
 
@@ -691,17 +725,7 @@ def render(sections, params, rng):
             if it.get("_lo") is not None:
                 lo = max(lo, it["_lo"])
             prev_v = prev_v_by_pitch.get(pitch)
-            v = it["vel"]
-            if prev_v is not None and abs(v - prev_v) < 4:
-                v = prev_v + 4 if v >= prev_v else prev_v - 4
-            # clamp to this pitch's band so the neighbor relationship holds
-            # on bounded values (kick ceiling, snare band).
-            v = max(lo, min(hi, v))
-            # if clamping collapsed the gap (e.g. both pinned at the ceiling),
-            # push the other way, still within the band.
-            if prev_v is not None and abs(v - prev_v) < 4:
-                v = prev_v - 4 if prev_v >= hi - 3 else prev_v + 4
-                v = max(lo, min(hi, v))
+            v = pull_apart(it["vel"], prev_v, lo, hi)
             it["vel"] = v
             prev_v_by_pitch[pitch] = v
 

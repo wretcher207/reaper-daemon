@@ -1,8 +1,10 @@
 """Section-by-section replace + read-back verification.
 
+    from composer import artic
     from composer.verify import replace_section, check_lr_differ
     rep = replace_section(send, "Argent 3.5-L", events, bpm=140, start_bar=9,
-                          nbars=8, ks_pitches=set(range(0, 25)), play_range=(25, 64),
+                          nbars=8, ks_pitches=artic.ks_pitch_set("argent"),
+                          play_range=(25, 64),
                           expect_lengths=[e["duration"] for e in ev if e.get("tag")])
     assert rep["ok"], rep
 

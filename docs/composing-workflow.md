@@ -33,6 +33,11 @@ guess, confirm by ear.
   - A Mysteria Atmosphere snapshot **ignored note pitch** (always a C#/G# chord);
     only Cluster layers follow the note.
   So that song sounded in C# although the riff letters were written in E.
+The same offsets drive `shred` / `band`: `guitargen` imports this module, and
+`matched_bass_root` picks the bass MIDI note from the guitar's sounding pitch.
+Nolly's offset of 0 is UNVERIFIED (no FFT on that library). Palm-mute layer
+splits are UNVERIFIED even bands. The F7 "Fretting Mode: Polyphonic" listing
+conflicts with MIDI 101; neither is sent.
 - Check bass vs guitar pitch classes beat by beat after applying measured offsets
   (`artic.pitch_classes(ev, offset)`).
 

@@ -1197,13 +1197,14 @@ def render_groove(br, *, dsl_path=None, dsl_text=None, track=None, kit_map=None,
 
 def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
                  bars_file=None, low_string=None, position=None, replace=False,
-                 sender=None, tag=None):
+                 sender=None, tag=None, bass_map=None, guitar_root=None):
     """Render one humanized guitar/bass part and insert it. Returns (rc, message).
     Shared by `cmd_shred`, `band`'s three string legs, and the MCP tool."""
     tag = tag or f"shred/{part}"
     shredgen, midi, gen = _shred_gen_argv(
         br, part=part, track=track, seed=seed, map_name=map_name, tempo=tempo,
-        riff=riff, bars_file=bars_file, low_string=low_string)
+        riff=riff, bars_file=bars_file, low_string=low_string, bass_map=bass_map,
+        guitar_root=guitar_root)
     if not os.path.isfile(shredgen):
         return 1, f"[{tag}] ERROR: guitar engine not found at {shredgen}"
     if bars_file and not os.path.isfile(bars_file):
@@ -1215,7 +1216,7 @@ def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
 def render_band(br, *, guitar_l, guitar_r, bass, drums, riff=None, bars_file=None,
                 dsl=None, map_name="argent_e", drum_map="RS Monarch",
                 seeds=(101, 202, 303), low_string=None, position=0.0, tempo=None,
-                replace=True, sender=None):
+                replace=True, sender=None, bass_map=None):
     """Lay down (or re-cut) the whole four-track jam.
 
     Returns (rc_total, [(rc, message), ...]) — one entry per leg, in cut order,
@@ -1241,11 +1242,16 @@ def render_band(br, *, guitar_l, guitar_r, bass, drums, riff=None, bars_file=Non
     for part, track, seed in (("guitar", guitar_l, seeds[0]),
                               ("guitar", guitar_r, seeds[1]),
                               ("bass", bass, seeds[2])):
+        # --low-string on a guitar leg is that guitar's MIDI root. On the bass
+        # leg the same number is the guitar root to derive from, not the bass
+        # MIDI note. An absolute bass MIDI still goes through shred --low-string.
         rc, msg = render_shred(br, part=part, track=track, seed=seed,
                                map_name=map_name, tempo=tempo, riff=riff,
-                               bars_file=bars_file, low_string=low_string,
+                               bars_file=bars_file,
+                               low_string=None if part == "bass" else low_string,
+                               guitar_root=low_string if part == "bass" else None,
                                position=position, replace=replace, sender=sender,
-                               tag=f"band/{track}")
+                               tag=f"band/{track}", bass_map=bass_map)
         results.append((rc, msg))
         rc_total |= rc
     rc, msg = render_groove(br, dsl_path=dsl, track=drums, kit_map=drum_map,
@@ -1302,7 +1308,7 @@ def cmd_jam(args):
 
 
 def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
-                    low_string):
+                    low_string, bass_map=None, guitar_root=None):
     """Build the (shredgen_path, midi_path, argv) for one guitar/bass render.
     Shared by `shred` (one part) and `band` (all four)."""
     shredgen = os.path.join(br, "skills", "guitar-apparatus", "shredgen.py")
@@ -1312,6 +1318,10 @@ def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
     gen += ["--bars-file", bars_file] if bars_file else ["--riff", riff]
     if low_string is not None:
         gen += ["--low-string", str(low_string)]
+    if guitar_root is not None:
+        gen += ["--guitar-root", str(guitar_root)]
+    if bass_map:
+        gen += ["--bass-map", bass_map]
     return shredgen, midi, gen
 
 
@@ -1330,7 +1340,8 @@ def cmd_shred(args):
                            map_name=args.map, tempo=args.tempo, riff=args.riff,
                            bars_file=args.bars_file, low_string=args.low_string,
                            position=args.position,
-                           replace=getattr(args, "replace", False))
+                           replace=getattr(args, "replace", False),
+                           bass_map=getattr(args, "bass_map", None))
     print(msg, file=(sys.stderr if rc else sys.stdout))
     return rc
 
@@ -1350,7 +1361,7 @@ def cmd_band(args):
         drums=args.drums, riff=args.riff, bars_file=args.bars_file, dsl=args.dsl,
         map_name=args.map, drum_map=args.drum_map, seeds=seeds,
         low_string=args.low_string, position=args.position, tempo=args.tempo,
-        replace=not args.no_replace)
+        replace=not args.no_replace, bass_map=getattr(args, "bass_map", None))
     for rc, msg in results:
         # A leg that failed says so on stderr; the ones that landed stay on
         # stdout, so a half-cut jam is still readable in a pipe.
@@ -2154,6 +2165,9 @@ def build_parser():
     s.add_argument("--dsl", default=None,
                    help="drum DSL (default: bundled examples/jam-e.dsl)")
     s.add_argument("--map", default="argent_e", help="guitar tuning map")
+    s.add_argument("--bass-map", default=None,
+                   help="bass map (default: the guitar map's pair). "
+                        "umansky_b locks the sounded octave; nolly_e is the default")
     s.add_argument("--drum-map", default="RS Monarch", help="drum-kit map")
     s.add_argument("--seeds", default="101,202,303",
                    help="comma seeds for guitar-l, guitar-r, bass")
@@ -2175,6 +2189,8 @@ def build_parser():
     s.add_argument("--bars-file", default=None,
                    help="custom riff: text file, one 16-char bar per line")
     s.add_argument("--map", default="argent_e", help="tuning map (guitar part)")
+    s.add_argument("--bass-map", default=None,
+                   help="bass map when --part bass (default: the guitar map's pair)")
     s.add_argument("--seed", type=int, default=0x5152, help="RNG seed")
     s.add_argument("--low-string", type=int, default=None,
                    help="override the map's low-string MIDI note (probe result)")

@@ -27,7 +27,8 @@ root chug stays single-note; melodic (non-root) notes and every mute_ring stay
 single. See perform.py.
 """
 
-from .maps import get_map
+from .maps import get_map, BASS_MAPS
+from composer import artic
 
 # token -> (interval semitones above low string, articulation[, dyad]).
 # `dyad` (optional 3rd field) adds a SECOND note that many semitones above the
@@ -67,6 +68,16 @@ _TOKENS = {
     # letters s (sharp-2, F#) and a (the note A).
     "s": (2, "let_ring"), "3": (3, "let_ring"),
     "a": (5, "let_ring"), "6": (8, "let_ring"),
+    # articulations the October Argent map can actually play. `x` stays the
+    # default chug (pm5). pm1-pm4 are art names on a hit (`"art": "pm3"`);
+    # they have no single free cell left in this alphabet.
+    "p": (0, "pinch"),          # pinch harmonic (KS 0 at velocity 127)
+    "q": (0, "rake"),           # rake (KS 0 at velocity 117-126)
+    "z": (0, "staccato"),
+    "w": (0, "tremolo"),
+    "c": (0, "choke"),
+    "i": (12, "nat_harm"),      # natural harmonic, an octave up
+    "y": (12, "art_harm"),
     # dissonant palm-muted RING CLUSTERS: root + the clashing interval, together
     "r": (0, "mute_ring"),          # root ring, single note
     "2": (0, "mute_ring", 1),       # E + b2  (minor-2nd crunch)
@@ -74,9 +85,10 @@ _TOKENS = {
     "9": (0, "mute_ring", 13),      # E + b9  (minor-2nd, octave up)
     "j": (0, "mute_ring", 11),      # E + maj7
 }
-_RING_ARTS = {"let_ring", "sustain", "mute_ring", "chord"}
-# A ghost is a dead click, not a note — it never carries.
-_SHORT_ARTS = {"ghost"}
+_RING_ARTS = {"let_ring", "sustain", "mute_ring", "chord",
+              "pinch", "rake", "tremolo", "nat_harm", "art_harm", "tapping"}
+# A ghost is a dead click. Staccato and choke are short on purpose.
+_SHORT_ARTS = {"ghost", "staccato", "choke"}
 # How far a palm-muted chug carries when there is room. Two 16ths = an 8th of
 # body under the palm, which is the honest value of a chug sitting before a rest.
 # Going further makes a chug before a real gap ring like a sustain and eats the
@@ -170,15 +182,34 @@ def make_spec(bars, map_name, *, ppq=480, steps_per_bar=16, **extra):
     return spec
 
 
-def bass_from_guitar(spec):
-    """Derive a locked bass line: the root of every guitar onset, one line, no
-    keyswitches. Melodic intervals collapse to the root (the bass holds the low
-    end under the riff); articulations map through so the bass breathes with the
-    guitar. A little behind-the-beat bias gives it finger-style feel.
+def bass_from_guitar(spec, bass_map=None):
+    """Derive a locked bass line: the root of every guitar onset, one line.
+
+    The bass root is the guitar's SOUNDING pitch, folded into the bass's range,
+    so Argent MIDI 28 (sounds C#1) does not get a bass note that sounds E.
+    `--bass-map umansky_b` selects Umansky; the default stays the guitar map's
+    `bass_map` (Nolly, for the existing `band` track). A chord token still
+    contributes its own root; melody collapses to the key root. `low_string_override`
+    of 0 is the absolute-pitch probe and is not re-derived.
     """
     art_map = {"accent": "accent", "let_ring": "sustain", "ghost": "ghost",
                "mute": "mute", "sustain": "sustain", "mute_ring": "sustain",
                "chord": "sustain"}
+    gm = get_map(spec["map"])
+    if spec["map"] in BASS_MAPS and not bass_map:
+        name = spec["map"]
+    else:
+        name = bass_map or gm.get("bass_map", "nolly_e")
+    bm = get_map(name)
+    if spec.get("low_string_override") == 0:
+        bass_root = bm["low_string"]
+    else:
+        guitar_root = int(spec.get("low_string_override", gm["low_string"]))
+        bass_root = artic.matched_bass_root(
+            guitar_root, bm.get("instrument", "nolly"),
+            guitar=gm.get("instrument", "argent"),
+            floor=bm.get("floor"), top=bm.get("top"))
+    umansky = bm.get("engine") == "umansky"
     hits = []
     for h in spec["hits"]:
         # A CHORD token names a harmony, so the bass takes that chord's root and
@@ -187,16 +218,23 @@ def bass_from_guitar(spec):
         # than doubling the tune. Riffs with no chord tokens behave exactly as
         # before: every hit collapses to the root.
         interval = h["interval"] if h.get("art") == "chord" else 0
-        hits.append({"step": h["step"], "interval": interval,
-                     "art": art_map.get(h["art"], "mute"),
-                     "len_steps": h.get("len_steps", 1),
-                     "hold": h.get("hold", False)})
-    # the bass map is whatever the guitar map pairs with, so a retune moves both
-    gm = get_map(spec["map"])
-    return {"ppq": spec["ppq"], "steps_per_bar": spec["steps_per_bar"],
-            "bars": spec["bars"], "map": gm.get("bass_map", "nolly_e"),
-            "hits": hits, "timing_bias": 0.05, "timing_sigma": 0.05,
-            "phrase_bars": spec.get("phrase_bars", 4)}
+        art = h["art"] if umansky else art_map.get(h["art"], "mute")
+        hit = {"step": h["step"], "interval": interval, "art": art,
+               "len_steps": h.get("len_steps", 1), "hold": h.get("hold", False)}
+        # Nolly has no slides. Copying the guitar's `~` made perform() hold
+        # the previous bass note across the next attack. Only a slide-capable
+        # bass (Umansky) inherits the flag.
+        if h.get("slide") and umansky:
+            hit["slide"] = True
+        hits.append(hit)
+    out = {"ppq": spec["ppq"], "steps_per_bar": spec["steps_per_bar"],
+           "bars": spec["bars"], "map": name, "hits": hits,
+           "low_string_override": bass_root,
+           "timing_bias": 0.05, "timing_sigma": 0.05,
+           "phrase_bars": spec.get("phrase_bars", 4)}
+    if spec.get("tempo") is not None:
+        out["tempo"] = spec["tempo"]
+    return out
 
 
 # ---------------------------------------------------------------------------
