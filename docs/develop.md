@@ -6,7 +6,7 @@ CI runs on Windows, macOS, and Linux. From the repository root:
 
 ```bash
 python -m pip install pytest
-python -m pytest tests skills/drum-apparatus/tests skills/composing-workflow/tests -q
+python -m pytest tests skills/drum-apparatus/tests skills/composing-workflow/tests skills/guitar-apparatus/tests -q
 python -m py_compile reaperd.py reaper_mcp.py setup/install.py
 lua bridge/test_bridge.lua
 lua bridge/test_json.lua

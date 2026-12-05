@@ -64,6 +64,14 @@ and are checked against the instruments' own manuals.
 | Map | Instrument |
 | --- | --- |
 | `argent_e`, `argent_csharp` | Shreddage 3.5 Argent, 9-string |
-| `nolly_e`, `nolly_csharp` | GGD Nolly bass |
+| `nolly_e`, `nolly_csharp` | GGD Nolly bass (plain notes) |
+| `umansky_b`, `umansky_csharp` | Submission Audio Umansky bass |
 
-Another library is a new entry in that file.
+Keyswitch pitches, palm-mute bands, the 12 ms / 3 ms length rules and the
+pitch offsets live in `skills/composing-workflow/composer/artic.py`. The maps
+import that module; they do not keep a second copy. Argent's measured
+`pitch_offset` is -3 (MIDI 28 sounds C#1). Umansky's label offset is 0 and its
+scientific offset is -12, so the matching bass note for Argent 28 is 37.
+Nolly's offset 0 is UNVERIFIED. Bass roots are derived from the guitar's
+sounding pitch. `--bass-map umansky_b` selects Umansky; the default pair is
+still Nolly, which is what `band` writes onto the Nolly track.

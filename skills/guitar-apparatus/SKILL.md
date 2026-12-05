@@ -21,15 +21,25 @@ David's live UI (see `docs/instruments.md`).
   keyswitch, not a pitch.
 - **Bass — GGD The Nolly Bass Library**: Dingwall NG2 6-string, pick-based (auto
   alternate picking), no slaps/taps/bends. Range MIDI 28–79, floor E0 = 28.
-- Map `argent_e` roots the riff at **E (28)** so guitar and bass lock on the same
-  low note; `nolly_e` sits the bass at the same E.
+  `pitch_offset` 0 is **UNVERIFIED** (never measured).
+- **Bass — Submission Audio Umansky**: fingerstyle, map `umansky_b`. Label
+  offset 0 (MIDI 40 labelled E1, measured 41.2 Hz). Scientific `pitch_offset`
+  -12. Slides send a force-string key (122–127).
+- Map `argent_e` *sends* MIDI 28. The measured Argent offset is **-3**, so that
+  note sounds C#1. Bass roots come from `composer.artic.matched_bass_root`
+  (Umansky 37, Nolly folded up into its floor). The default `band` pair is still
+  `nolly_e`. `--bass-map umansky_b` selects Umansky.
+- Keyswitches, palm-mute bands (pm1–pm5, splits **UNVERIFIED**) and the 12 ms
+  hold / 3 ms clamp all come from `composer.artic`. Do not copy them into the
+  guitar map.
 
 ## What it does
 
 - **Tuning + articulation maps** (`guitargen/maps.py`) — data-driven, like kit
   maps: `argent_e` / `argent_csharp` (guitar), `nolly_e` / `nolly_csharp` (bass).
-  The `_csharp` pair roots the riff on Argent's actual open low string (MIDI 25);
-  the Nolly floors at E0, so its C# partner takes the root an octave up at 37.
+  The `_csharp` pair sends Argent's open low string (MIDI 25). That sounds at
+  22 after the measured -3 offset. Nolly's unverified offset is 0 and its floor
+  is 28, so the paired root folds to MIDI 34.
 - **Riff notation** (`guitargen/riffs.py`) — one 16-char bar per line:
   `.`=rest `x`=muted chug `X`=accented (power chord) `o`=let-ring root (power
   chord) `g`=ghost `4`=fourth `5`=fifth `b`=tritone `7`=min7 `h`=octave (let-ring).
@@ -51,6 +61,10 @@ David's live UI (see `docs/instruments.md`).
   `o` as E. Lift a lead into register with `--low-string 52` (E3) rather than
   inventing octave tokens — the same alphabet then reads as the E-minor scale an
   octave up.
+  **More Argent articulations** (still one cell): `p` pinch, `q` rake, `z`
+  staccato, `w` tremolo, `c` choke, `i` natural harmonic, `y` artificial
+  harmonic. pm1–pm4 are hit arts (`"art": "pm3"`) rather than cells; `x` is pm5
+  and `g` is pm1. The layer boundaries are UNVERIFIED.
 - **Performance engine** (`guitargen/perform.py`) — deterministic musical contour
   drives dynamics (downbeats / pushes accent, ghosts sit back), RNG is only
   garnish, and a golden no-repeat rule keeps consecutive chugs off one velocity —
@@ -142,9 +156,11 @@ not just the velocity/articulation.
 dynamics: at 188 BPM a 16th is 80ms, so a chug written as one step at the old
 `ART_LEN` 0.55 was a 44ms note — a pick transient with silence behind it and no
 note under it. A palm mute has to still be sounding when the next one is picked;
-that continuous body IS what "carries each chug into the next." Chugs now carry
-to the next onset at 0.95, and the legato clamp keeps them one tick short so a
-same-pitch chug re-picks instead of flamming. The second half of "scrapey" is
+that continuous body IS what "carries each chug into the next." A contiguous
+mute now ends 12 ms before the next pick, and every note that is not a slur
+ends at least 3 ms before the next onset (the rules in `composer.artic`). A
+chug before a rest still stops at `MUTE_CARRY` instead of filling the gap.
+The second half of "scrapey" is
 that on Argent the Mute keyswitch's velocity is the mute DEPTH and **low is the
 scrape-like end** — a low velocity floor puts part of every riff in the scrape
 zone. Raising velocity makes a chug *less* muted, so it is never the fix for
