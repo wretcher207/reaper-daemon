@@ -1638,6 +1638,7 @@ def stamp_take(br, *, track, mode, start_bar, bars, phrase=None, file=None,
     try:
         from drumgen import counting, stamp as drumstamp   # noqa: E402
         from drumgen.catalog import load_maps              # noqa: E402
+        from drumgen.humanize import match_map             # noqa: E402
     except Exception as e:
         return 1, [f"error: could not load the stamp engine: {e}"], None
     if bool(phrase) == bool(file):
@@ -1679,6 +1680,14 @@ def stamp_take(br, *, track, mode, start_bar, bars, phrase=None, file=None,
         return 1, [f"[stamp] bars {start_bar}-{start_bar + bars - 1} reach outside "
                    "the drum item. Nothing was changed."], None
     ppq = data.get("ppq_per_quarter", 960)
+    recognised = None
+    if not map_name:
+        # No map named: if the take's own note names are a known kit, use that
+        # kit's velocity rules instead of the generic ones.
+        maps = load_maps()
+        recognised = match_map(data.get("note_names") or {}, maps)
+        if recognised:
+            map_name, kit_map = recognised, maps[recognised]
     try:
         steps = drumstamp.check_grid(grid)
         if file:
@@ -1705,6 +1714,8 @@ def stamp_take(br, *, track, mode, start_bar, bars, phrase=None, file=None,
 
     lines = [f"[stamp] {mode} on '{track}', bars {start_bar}-{start_bar + bars - 1} "
              f"({steps} steps to the bar)"]
+    if recognised:
+        lines.append(f"[stamp] kit recognised from its note names: {recognised}")
     lines += drumstamp.format_plan(plan, grid)
     summary = {"mode": mode, "counts": plan["counts"], "before": plan["before"],
                "after": plan["after"], "delete": len(plan["delete"]),

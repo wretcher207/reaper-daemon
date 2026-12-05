@@ -129,6 +129,28 @@ def pitch_families(kit_map=None, note_names=None):
     return fam
 
 
+def match_map(note_names, maps):
+    """Name the catalog map a take's own note names belong to, or None.
+
+    A take read without --map is classified by note-name keywords alone, which
+    loses the kit's velocity rules (VOICE_PROFILE is keyed by map name). If the
+    named pitches line up with one known map, say which, so those rules apply.
+    Needs a kick match, at least 6 named drums and 80% of them agreeing.
+    """
+    named = pitch_families(None, note_names)
+    if len(named) < 6:
+        return None
+    best, best_score = None, 0
+    for name, kit in maps.items():
+        fam = pitch_families(kit)
+        if not any(f == "kick" and fam.get(p) == "kick" for p, f in named.items()):
+            continue
+        score = sum(1 for p, f in named.items() if fam.get(p) == f)
+        if score > best_score:
+            best, best_score = name, score
+    return best if best_score >= 0.8 * len(named) else None
+
+
 def _clamp(v, lo, hi):
     return int(round(max(lo, min(hi, v))))
 
