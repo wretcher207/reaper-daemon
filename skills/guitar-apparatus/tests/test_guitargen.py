@@ -409,6 +409,15 @@ def test_umansky_resends_finger_after_ghost():
     assert 0 in ks[ks.index(3) + 1:]
 
 
+def test_velocity_drops_stay_inside_the_articulation_band():
+    from guitargen.perform import _clamp_art
+    from composer import artic
+    lo, hi = artic.PM_DEPTH[5]
+    assert _clamp_art("mute", 106 - 8) == lo
+    assert _clamp_art("mute", 114 - 8) == 106
+    assert lo <= _clamp_art("mute_ring", 110 - 6) <= hi
+
+
 def test_nolly_does_not_inherit_guitar_slides():
     g = riffs.make_spec(["E......~G......."], "argent_e", timing_sigma=0.0)
     b = riffs.bass_from_guitar(g)

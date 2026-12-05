@@ -208,15 +208,30 @@ def sounding_midi(sent, instrument=None, offset=None):
 def force_string_for(pitch):
     """Umansky force-string keyswitch (122-127) for a sounded-label MIDI pitch.
 
-    Highest open string at or below `pitch` in the default B-E-A-D-G tuning.
-    The engine's own string choice is UNVERIFIED; slides require a force string
-    and cannot land on an open string (manual), so an open-string target still
-    gets the string key but will not glide.
+    Highest open string strictly below `pitch`, so the note is fretted. The
+    manual says a slide cannot land on an open string. Pitch 42 stays on E
+    (open 40). The low open B (35) has no lower string; it still gets the B
+    key, and that slide will not glide. The engine's own string choice is
+    UNVERIFIED.
     """
-    for _name, open_midi in UMANSKY_OPENS:
-        if pitch >= open_midi:
-            return UMANSKY_FORCE[_name]
+    for name, open_midi in UMANSKY_OPENS:  # high string to low
+        if open_midi < pitch:
+            return UMANSKY_FORCE[name]
     return UMANSKY_FORCE["B"]
+
+
+def ks_pitch_set(instrument="argent"):
+    """Pitches `verify.replace_section` must treat as keyswitches.
+
+    Argent's low zone is 0-24. Legato on/off are 114 and 115, outside it.
+    Umansky's force-string keys are 122-127. A set of only range(25) makes
+    those notes look like played pitches, and the range check then fails.
+    """
+    if instrument == "argent":
+        return set(ARGENT_KS.values())
+    if instrument == "umansky":
+        return set(UMANSKY_KS.values()) | set(UMANSKY_FORCE.values())
+    raise ValueError(f"unknown instrument {instrument!r}")
 
 
 def matched_bass_root(guitar_midi, bass="umansky", *, guitar="argent",

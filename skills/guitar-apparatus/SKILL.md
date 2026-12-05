@@ -37,8 +37,9 @@ David's live UI (see `docs/instruments.md`).
 
 - **Tuning + articulation maps** (`guitargen/maps.py`) — data-driven, like kit
   maps: `argent_e` / `argent_csharp` (guitar), `nolly_e` / `nolly_csharp` (bass).
-  The `_csharp` pair roots the riff on Argent's actual open low string (MIDI 25);
-  the Nolly floors at E0, so its C# partner takes the root an octave up at 37.
+  The `_csharp` pair sends Argent's open low string (MIDI 25). That sounds at
+  22 after the measured -3 offset. Nolly's unverified offset is 0 and its floor
+  is 28, so the paired root folds to MIDI 34.
 - **Riff notation** (`guitargen/riffs.py`) — one 16-char bar per line:
   `.`=rest `x`=muted chug `X`=accented (power chord) `o`=let-ring root (power
   chord) `g`=ghost `4`=fourth `5`=fifth `b`=tritone `7`=min7 `h`=octave (let-ring).

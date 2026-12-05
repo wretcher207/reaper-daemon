@@ -404,15 +404,20 @@ def pull_apart(v, prev, lo, hi, gap=4):
     if abs(v - prev) < gap:
         v = prev - gap if prev >= hi - (gap - 1) else prev + gap
         v = max(lo, min(hi, v))
-    if abs(v - prev) < 2 and hi > lo:
+    # The file stores an integer velocity. Compare those integers, not the
+    # pre-round floats: 100.4 and 100.0 both become 100, and a fallback that
+    # measures distance from 100.4 can miss the free neighbor at 101.
+    emitted = int(round(max(lo, min(hi, v))))
+    prev_emitted = int(round(max(lo, min(hi, prev))))
+    if emitted == prev_emitted and hi > lo:
         need = 2 if (hi - lo) >= 2 else 1
         best = None
         for cand in range(lo, hi + 1):
-            dist = abs(cand - prev)
-            if dist >= need and (best is None or dist < abs(best - prev)):
+            dist = abs(cand - prev_emitted)
+            if dist >= need and (best is None or dist < abs(best - prev_emitted)):
                 best = cand
         if best is not None:
-            v = best
+            return best
     return v
 
 

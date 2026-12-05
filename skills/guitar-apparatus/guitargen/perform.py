@@ -190,6 +190,16 @@ def _clamp(v, lo, hi):
     return int(round(max(lo, min(hi, v))))
 
 
+def _clamp_art(art, vel):
+    """Keep a velocity inside that articulation's band.
+
+    A slur or a dyad drops the velocity. On a palm-mute layer the drop must
+    not cross into the next pm band.
+    """
+    _center, lo, hi = ART_VEL.get(art, ART_VEL["mute"])
+    return _clamp(vel, lo, hi)
+
+
 def _occupied_steps(hits):
     return {h["step"] for h in hits}
 
@@ -349,7 +359,7 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
             p.opens_legato = True
             nxt.slurred = True
             # a slurred note is fretted, not picked — it must not land like an attack
-            nxt.vel = _clamp(nxt.vel - SLUR_VEL_DROP, 1, 127)
+            nxt.vel = _clamp_art(nxt.art, nxt.vel - SLUR_VEL_DROP)
         else:
             # Mutes hold until 12 ms before the next pick, but a chug before a
             # rest keeps its authored length (MUTE_CARRY) instead of filling
@@ -429,7 +439,7 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         dyad = p.hit.get("dyad")
         if dyad is not None:
             events.append({"type": "note", "tick": tick, "pitch": p.pitch + int(dyad),
-                           "vel": _clamp(p.vel - 6, 1, 127), "dur": p.dur, "chan": 0})
+                           "vel": _clamp_art(p.art, p.vel - 6), "dur": p.dur, "chan": 0})
 
     n_cc = sum(1 for e in events if e["type"] == "cc")
     info = {

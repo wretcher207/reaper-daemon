@@ -104,6 +104,22 @@ def test_umansky_slide_sends_force_string_at_or_before_the_note():
     assert artic.UMANSKY_KS["finger"] in ks[ks.index(artic.UMANSKY_KS["slide"]) + 1:]
 
 
+def test_force_string_frets_an_open_target_on_a_lower_string():
+    assert artic.force_string_for(42) == artic.UMANSKY_FORCE["E"]
+    assert artic.force_string_for(40) == artic.UMANSKY_FORCE["B"]
+    assert artic.force_string_for(37) == artic.UMANSKY_FORCE["B"]
+    assert artic.force_string_for(35) == artic.UMANSKY_FORCE["B"]
+
+
+def test_ks_pitch_set_includes_legato_and_force_string():
+    argent = artic.ks_pitch_set("argent")
+    assert {114, 115, 0, 1, 21} <= argent
+    assert 28 not in argent
+    umansky = artic.ks_pitch_set("umansky")
+    assert artic.UMANSKY_FORCE["E"] in umansky
+    assert 40 not in umansky
+
+
 def test_note_fold_at_or_above_root():
     assert artic.pitch_of(28, "E") == 28
     assert artic.pitch_of(28, "D") == 38

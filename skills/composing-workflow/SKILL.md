@@ -44,7 +44,8 @@ ev, steps = artic.render("3pc! 2pm4 1pm2 3pcm!:F 2pm4 1st 4lr:G",
                          instrument="argent", bpm=140, swing=0.6, seed=7, root=28)
 print(artic.stats(ev, 140))
 rep = verify.replace_section(send, "Guitar L", artic.to_events(ev), bpm=140,
-                             start_bar=9, nbars=1, ks_pitches=set(range(25)),
+                             start_bar=9, nbars=1,
+                             ks_pitches=artic.ks_pitch_set("argent"),
                              play_range=(25, 64), replace_existing=False,
                              expect_lengths=[e["duration"] for e in ev if e.get("tag")])
 ```

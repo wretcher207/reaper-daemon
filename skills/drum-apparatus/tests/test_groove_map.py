@@ -21,6 +21,8 @@ def test_pull_apart_does_not_leave_an_exact_repeat_on_a_narrow_band():
     # happy path: already 4 apart, value unchanged aside from the band clamp
     assert pull_apart(108, 100, 96, 120) == 108
     assert pull_apart(96, None, 90, 110) == 96
+    # 100.4 and 100.4 both round to 100; 101 is the free neighbor
+    assert pull_apart(100.4, 100.4, 100, 101) == 101
 
 
 def test_dsl_at_map_wins_over_default():
