@@ -49,6 +49,9 @@ def main(argv=None):
     ap.add_argument("--bars-file", help="text file, one 16-char bar per line")
     ap.add_argument("--part", choices=["guitar", "bass"], default="guitar")
     ap.add_argument("--map", default="argent_e", help="guitar tuning map")
+    ap.add_argument("--bass-map", default=None,
+                    help="bass map for --part bass (default: the guitar map's "
+                         "bass_map). nolly_e, nolly_csharp, umansky_b, umansky_csharp")
     ap.add_argument("--seed", type=int, default=0x5152)
     ap.add_argument("--low-string", type=int, default=None,
                     help="override the map's low-string MIDI note (probe result)")
@@ -58,8 +61,9 @@ def main(argv=None):
 
     try:
         gspec = _guitar_spec(args)
+        gspec["tempo"] = args.tempo
         is_bass = args.part == "bass"
-        spec = bass_from_guitar(gspec) if is_bass else gspec
+        spec = bass_from_guitar(gspec, bass_map=args.bass_map) if is_bass else gspec
         map_name = spec.get("map", args.map)
         if args.low_string is not None and "low_string_override" not in spec:
             spec["low_string_override"] = args.low_string

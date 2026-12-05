@@ -884,6 +884,7 @@ def tool_insert_riff(args):
             seed=args.get("seed", 0x5152), map_name=args.get("map", "argent_e"),
             tempo=args.get("tempo"), riff=args.get("riff", "demo"),
             bars_file=bars_file, low_string=args.get("low_string"),
+            bass_map=args.get("bass_map"),
             position=_position_seconds(args), replace=bool(args.get("replace")),
             sender=_render_sender(bool(args.get("dry_run"))))
     finally:
@@ -922,7 +923,7 @@ def tool_cut_band(args):
         riff=args.get("riff", "demo"), bars_file=bars_file, dsl=dsl,
         map_name=args.get("map", "argent_e"),
         drum_map=args.get("drum_map", "RS Monarch"), seeds=seeds,
-        low_string=args.get("low_string"),
+        low_string=args.get("low_string"), bass_map=args.get("bass_map"),
         position=_position_seconds(args, default=0.0), tempo=args.get("tempo"),
         replace=args.get("replace", True),
         sender=_render_sender(bool(args.get("dry_run"))))
@@ -1940,7 +1941,9 @@ TOOLS = [
             "riff": {"type": "string",
                      "description": "Built-in riff when neither bars source is given: 'demo' or 'probe'."},
             "map": {"type": "string",
-                    "description": "Tuning/keyswitch map: argent_e (default), argent_csharp, nolly_e, nolly_csharp."},
+                    "description": "Guitar tuning map: argent_e (default) or argent_csharp. Keyswitches and pitch offsets come from composer.artic."},
+            "bass_map": {"type": "string",
+                         "description": "Bass map when part is bass. Default is the guitar map's pair (nolly_e). umansky_b matches Argent's sounded pitch in the same octave."},
             "seed": {"type": "integer",
                      "description": "RNG seed. Same riff + same seed = the same performance."},
             "low_string": {"type": "integer",
@@ -1979,6 +1982,8 @@ TOOLS = [
             "dsl_path": {"type": "string",
                          "description": "Absolute path to the drum DSL. Default: the bundled examples/jam-e.dsl."},
             "map": {"type": "string", "description": "Guitar tuning map. Default argent_e."},
+            "bass_map": {"type": "string",
+                         "description": "Bass map. Default is the guitar map's pair (nolly_e). Pass umansky_b to lock the sounded octave."},
             "drum_map": {"type": "string", "description": "Drum-kit map name. Default 'RS Monarch'."},
             "seeds": {"type": "array", "items": {"type": "integer"},
                       "description": "Seeds for [guitar_l, guitar_r, bass]. Default [101, 202, 303]."},

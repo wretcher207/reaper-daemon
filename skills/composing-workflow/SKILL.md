@@ -58,5 +58,10 @@ rep = verify.replace_section(send, "Guitar L", artic.to_events(ev), bpm=140,
 | `composer/verify.py` | scoped delete, insert, read-back checks, L/R differ |
 | `tests/test_composer.py` | offline tests (`python -m pytest skills/composing-workflow/tests`) |
 
-`artic.EXAMPLE_RIG` holds offsets measured on ONE user's patches. They are not
-library facts. Re-measure on every rig and pass `root=` explicitly.
+`artic` is the only Argent/Umansky keyswitch, palm-mute, length and pitch-offset
+table. `guitargen.maps` / `perform` import it; shred and band do not keep a
+second copy. `artic.EXAMPLE_RIG` holds offsets measured on ONE user's patches
+(Argent pitch_offset -3, Umansky label_offset 0 / scientific -12). They are not
+library facts. Nolly's 0 is UNVERIFIED. Re-measure on every rig and pass
+`root=` explicitly. `render` without `root=` uses `default_root`, so an Umansky
+part matches Argent MIDI 28 at bass MIDI 37 instead of the labelled E (40).

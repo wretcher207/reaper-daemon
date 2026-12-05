@@ -28,13 +28,18 @@ workflow. No exceptions for one-off scripts or "quick" parts:
   preserve a wildcard, and evaluate authored candidates before audition. A request
   for creative inspiration authorizes composing kick/snare ideas; it does not
   require the user to dictate the rhythm. Scoped corrections aren't global bans.
-- `skills/guitar-apparatus/`: riff notation, tuning/keyswitch maps, and the performance
-  engine behind `shred` and `band`. Read it before writing or editing a riff file.
+- `skills/guitar-apparatus/`: riff notation and the `shred` / `band` performance
+  engine. Read it before writing or editing a riff file. It does not own the
+  Argent/Umansky tables — it imports them.
 - `skills/composing-workflow/` + `docs/composing-workflow.md`: read before composing
   or writing song parts (guitar/bass/drums/atmosphere) with sampled instruments:
   measure sounding pitch, per-note articulations and note lengths (Argent, Umansky),
   cymbal variation, section-by-section insert + read-back verify. The `composer`
   module there (`artic`, `cymbals`, `measure`, `verify`) is the reusable helper set.
+  **`composer/artic.py` is the single source** for Argent and Umansky keyswitches,
+  palm-mute bands, the 12 ms hold / 3 ms clamp, and pitch offsets. `shred` / `band`
+  import it. Do not add a second copy under `guitargen`. Nolly's pitch offset and
+  the palm-mute layer splits are marked UNVERIFIED there; do not invent values.
 - `docs/CONSOLE.md`: the Daemon Console (in-REAPER panel + `console_sidecar.py`):
   architecture, file protocol, money/liveness rules. Read it only when the task
   touches the console; its session rules live in `docs/console_contract.md`.

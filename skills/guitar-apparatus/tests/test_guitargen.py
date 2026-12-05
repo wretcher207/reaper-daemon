@@ -278,9 +278,12 @@ def test_chord_tokens_voice_a_power_chord_at_any_degree():
     played = sorted(_played(events), key=lambda e: e["tick"])
     assert [e["pitch"] for e in played] == [28 + 8, 28 + 3]      # C2, G1
     ks = [e for e in events if e["type"] == "note" and e["pitch"] < 25]
-    assert {e["pitch"] for e in ks} == {SHREDDAGE3_KS["pwr_sustain"]}
-    # a chord holds until the next chord, one tick short of re-picking it
-    assert played[0]["tick"] + played[0]["dur"] == played[1]["tick"] - 1
+    assert SHREDDAGE3_KS["pwr_sustain"] in {e["pitch"] for e in ks}
+    # a chord is not a slur, so it ends NONLEGATO_CLAMP_MS before the next attack
+    from composer import artic
+    clamp = artic.ms_to_ticks(artic.NONLEGATO_CLAMP_MS, 120, spec["ppq"])
+    span = played[1]["tick"] - played[0]["tick"]
+    assert played[0]["dur"] == max(1, int(round(span - clamp)))
 
 
 def test_bass_follows_the_chords_but_still_pedals_under_a_riff():
@@ -301,3 +304,120 @@ def test_lead_register_is_reachable_with_a_low_string_override():
     ev, _ = perform({**spec, "low_string_override": 52}, "argent_e", seed=1)
     assert [e["pitch"] for e in sorted(_played(ev), key=lambda e: e["tick"])] == [
         54, 57, 60]                                   # F#3, A3, C4
+
+
+# ---- unified articulation map (composer.artic) ----------------------------
+
+def test_maps_use_measured_offsets_and_derived_bass_roots():
+    from composer import artic
+    argent = get_map("argent_e")
+    nolly = get_map("nolly_e")
+    umansky = get_map("umansky_b")
+    assert argent["pitch_offset"] == -3 and argent["low_string"] == 28
+    assert argent["label_offset"] == -3
+    assert umansky["label_offset"] == 0
+    assert umansky["pitch_offset"] == -12
+    assert umansky["low_string"] == 37
+    assert nolly["low_string"] == artic.matched_bass_root(28, "nolly")
+    assert nolly["pitch_offset_unverified"] is True
+    # sustain split is 1-116 / 117-126 / 127, not the old Hydra 1-115 / 116-126
+    assert KS_NOTES["sustain"] == (0, 64)
+    assert KS_NOTES["rake"] == (0, 120)
+    assert KS_NOTES["pinch_harmonic"] == (0, 127)
+    assert KS_NOTES["legato_on"][0] == 114 and KS_NOTES["legato_off"][0] == 115
+
+
+def test_bass_root_follows_the_guitar_sounding_pitch():
+    from composer import artic
+    g = riffs.make_spec(["x..............."], "argent_e")
+    g["low_string_override"] = 40
+    nolly = riffs.bass_from_guitar(g)
+    assert nolly["map"] == "nolly_e"
+    assert nolly["low_string_override"] == artic.matched_bass_root(40, "nolly")
+    umansky = riffs.bass_from_guitar(g, bass_map="umansky_b")
+    assert umansky["map"] == "umansky_b"
+    assert umansky["low_string_override"] == artic.matched_bass_root(40, "umansky")
+    assert artic.sounding_midi(40, "argent") == artic.sounding_midi(
+        umansky["low_string_override"], "umansky")
+
+
+def test_fuller_articulations_emit_their_keyswitches():
+    ev, _ = perform(riffs.make_spec(["p...q...z...w..."], "argent_e", timing_sigma=0.0),
+                    "argent_e", seed=1)
+    sigs = {(e["pitch"], e["vel"]) for e in ev
+            if e["type"] == "note" and e["pitch"] < 25}
+    assert (0, 127) in sigs          # pinch
+    assert (0, 120) in sigs          # rake
+    assert (KS_NOTES["staccato"]) in sigs
+    assert (KS_NOTES["tremolo"]) in sigs
+    # each KS lands at or before the note it governs
+    played = sorted(_played(ev), key=lambda e: e["tick"])
+    for note in played:
+        earlier = [e for e in ev if e["type"] == "note" and e["pitch"] < 25
+                   and e["tick"] <= note["tick"]]
+        assert earlier
+
+
+def test_pm_depth_is_the_played_note_velocity():
+    from composer import artic
+    spec = riffs.make_spec(["x..............."], "argent_e", timing_sigma=0.0)
+    spec["hits"][0]["art"] = "pm1"
+    ev, _ = perform(spec, "argent_e", seed=3)
+    lo, hi = artic.PM_DEPTH[1]
+    played = _played(ev)
+    assert played and all(lo <= e["vel"] <= hi for e in played)
+    # the default chug stays in pm5, above the scrape zone
+    spec["hits"][0]["art"] = "mute"
+    ev, _ = perform(spec, "argent_e", seed=3)
+    lo, hi = artic.PM_DEPTH[5]
+    assert all(lo <= e["vel"] <= hi for e in _played(ev))
+
+
+def test_contiguous_mutes_end_12ms_before_the_next_pick():
+    from composer import artic
+    spec = riffs.make_spec(["xxxxxxxxxxxxxxxx"], "argent_e",
+                           timing_sigma=0.0, tempo=120)
+    played = sorted(_played(perform(spec, "argent_e", seed=7)[0]),
+                    key=lambda e: e["tick"])
+    hold = artic.ms_to_ticks(artic.MUTE_HOLD_MS, 120, 480)
+    for a, b in zip(played, played[1:]):
+        gap = b["tick"] - (a["tick"] + a["dur"])
+        assert gap > 0
+        assert abs(gap - int(round(hold))) <= 1
+
+
+def test_plain_chug_does_not_flip_legato_off():
+    ev, _ = perform(riffs.make_spec(["x..............."], "argent_e", timing_sigma=0.0),
+                    "argent_e", seed=1)
+    assert all(e["pitch"] != 115 for e in ev if e["type"] == "note")
+
+
+def test_a_slur_sends_legato_on_before_the_note():
+    ev, _ = perform(riffs.make_spec(["o...5..........."], "argent_e", timing_sigma=0.0),
+                    "argent_e", seed=1)
+    on = next(e for e in ev if e["type"] == "note" and e["pitch"] == 114)
+    note = min(_played(ev), key=lambda e: e["tick"])
+    assert on["tick"] <= note["tick"]
+
+
+def test_umansky_resends_finger_after_ghost():
+    g = riffs.make_spec(["x...g...x......."], "argent_e", timing_sigma=0.0)
+    b = riffs.bass_from_guitar(g, bass_map="umansky_b")
+    ev, _ = perform(b, b["map"], seed=1, is_bass=True)
+    ks = [e["pitch"] for e in ev if e["type"] == "note" and e["pitch"] in (0, 3)]
+    assert ks[0] == 0 and 3 in ks
+    assert 0 in ks[ks.index(3) + 1:]
+
+
+def test_umansky_slide_sends_force_string_before_the_note():
+    from composer import artic
+    g = riffs.make_spec(["x......~f......."], "argent_e", timing_sigma=0.0)
+    b = riffs.bass_from_guitar(g, bass_map="umansky_b")
+    ev, _ = perform(b, b["map"], seed=1, is_bass=True)
+    played = sorted((e for e in ev if e["type"] == "note" and e["pitch"] < 100),
+                    key=lambda e: e["tick"])
+    target = played[-1]
+    force = artic.force_string_for(target["pitch"])
+    forces = [e for e in ev if e["pitch"] == force]
+    assert forces and forces[0]["tick"] <= target["tick"]
+    assert any(e["pitch"] == 11 for e in ev)

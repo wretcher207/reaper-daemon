@@ -6,9 +6,9 @@ off the grid. What a drummer's metric accents are, a guitarist's are too —
 downbeats and the syncopated pushes land harder; ghosted chugs sit back; a
 let-ring opens up. On top of that, two things specific to a virtual guitar:
 
-  * **Palm-mute morph (CC1).** Modern-metal chugs are a mod-wheel ride: high for a
-    tight palm mute, dropped near zero for a let-ring or a sustained accent. The
-    morph is what makes it read as a real player and not a sampler on sustain.
+  * **Articulation keyswitches.** Argent picks sustain / mute / rake / pinch /
+    power-chord from `composer.artic`. Mute depth is the played note's velocity
+    (pm1–pm5). The mod wheel is only for maps that set `modwheel_mute`.
   * **Double-tracking width.** argent-l and argent-r play the *same* riff with
     *different* seeds. Two independently-humanized takes is exactly how a real
     double-tracked rhythm gets its width — not a stereo copy, two performances.
@@ -19,7 +19,8 @@ same (spec, map, seed) -> same events.
 import random
 from dataclasses import dataclass
 
-from .maps import get_map, MODWHEEL
+from .maps import get_map, MODWHEEL, KS_NOTES, UMANSKY_KS_NOTES
+from composer import artic
 
 
 @dataclass
@@ -38,28 +39,41 @@ class _Planned:
     ks_slot: object    # articulation-slot name, or None (bass)
     slide: bool = False   # authored `~`: slide INTO this note
     slurred: bool = False  # the previous note is held through this attack
+    opens_legato: bool = False  # this note is held across the next attack
+
+def _pm(depth):
+    """(center, lo, hi) for one Argent palm-mute layer. Splits are UNVERIFIED."""
+    lo, hi = artic.PM_DEPTH[depth]
+    return ((lo + hi) // 2, lo, hi)
+
 
 # articulation -> (velocity center, lo, hi). Chugs live loud but with headroom so
-# the contour + jitter spread them across a band instead of piling at the top
-# (a pile at the ceiling reads as machine-flat — the same lesson as the drums).
+# the contour + jitter spread them across a band instead of piling at the top.
+# Palm-mute arts use artic.PM_DEPTH (the played note's velocity IS the mute
+# layer). The default chug is pm5, the half-muted top band: the layer splits
+# are UNVERIFIED, and the previous floor of 96 was chosen to stay out of the
+# scrape zone (pm1). pm5 (106-122) sits entirely above that floor.
 ART_VEL = {
-    # On Argent the Mute keyswitch's VELOCITY is the mute depth, and low is the
-    # very-muted, scrape-like end of it. The old floor of 82 put a slice of every
-    # riff down in that scrape zone, which is half of what "pick-scrapey" was.
-    # Floor lifted out of it; the band is still 22 wide so the contour and the
-    # no-repeat rule have room to move.
-    "mute":     (104, 96, 118),
+    "mute":     _pm(5),
+    "pm1":      _pm(1),
+    "pm2":      _pm(2),
+    "pm3":      _pm(3),
+    "pm4":      _pm(4),
+    "pm5":      _pm(5),
     "accent":   (116, 104, 127),
     "sustain":  (104, 90, 122),
     "let_ring": (108, 94, 124),
-    "ghost":    (64, 44, 84),
-    # a palm-muted note that RINGS: on Argent the Mute articulation's velocity is
-    # the mute depth (low = very muted, high = half-muted), so pushing velocity to
-    # the top keeps the palm mute but lets it sing — a dissonant cluster that hangs.
-    "mute_ring": (120, 112, 127),
-    # a big open power chord: struck harder than a single ringing note, because
-    # it is three strings and the whole point is that it opens up.
+    "ghost":    _pm(1),
+    "mute_ring": _pm(5),
     "chord":    (112, 100, 127),
+    "pinch":    (108, 100, 118),
+    "rake":     (106, 100, 114),
+    "staccato": (108, 96, 120),
+    "tremolo":  (108, 96, 120),
+    "choke":    (108, 96, 120),
+    "nat_harm": (100, 90, 112),
+    "art_harm": (100, 90, 112),
+    "tapping":  (96, 85, 110),
 }
 
 # Which keyswitch SLOT the instrument should be in for a given hit. Argent mutes
@@ -68,7 +82,50 @@ ART_VEL = {
 # and a ROOT hold a ringing power chord (Argent auto-voices root+5th+octave from
 # the single root note); fast root chugs stay single-note, and melodic notes
 # (non-root) always stay single so a lead line reads as a line, not chords.
+# Arts that are a keyswitch of their own, not a mute/sustain choice.
+_DIRECT_KS = {
+    "pinch": "pinch_harmonic",
+    "rake": "rake",
+    "staccato": "staccato",
+    "tremolo": "tremolo",
+    "choke": "choke",
+    "nat_harm": "nat_harmonic",
+    "art_harm": "art_harmonic",
+    "tapping": "tapping",
+}
+# Palm-mute layers. Ghost is pm1 (very muted); the default chug is pm5.
+_PM_ARTS = {"mute", "ghost", "mute_ring", "pm1", "pm2", "pm3", "pm4", "pm5"}
+# These hold to MUTE_HOLD_MS before the next pick. Everything else that is not
+# a deliberate slur is only clamped to NONLEGATO_CLAMP_MS.
+_MUTE_HOLD_ARTS = _PM_ARTS | {"accent"}
+
+
+def engine_for(gm, is_bass):
+    engine = gm.get("engine")
+    if engine:
+        return engine
+    if is_bass:
+        return "plain"
+    return "argent" if gm.get("ks_notes") else "plain"
+
+
+# Riff arts -> Umansky keyswitch slot. Finger (0) is the default and is re-sent
+# after a ghost. A `~` slide is handled separately (force string + slide KS).
+_UMANSKY_ART = {
+    "ghost": "ghost", "mute": "finger", "accent": "finger", "sustain": "finger",
+    "let_ring": "finger", "chord": "finger", "mute_ring": "finger",
+    "staccato": "finger", "pinch": "harmonic", "nat_harm": "harmonic",
+    "art_harm": "harmonic", "tapping": "hammer_pull",
+}
+
+
+def _umansky_slot(art):
+    return _UMANSKY_ART.get(art, "finger")
+
+
 def ks_slot_for(art, is_root, power_chords):
+    if art in _DIRECT_KS:
+        return _DIRECT_KS[art]
     ring = art in ("sustain", "let_ring")
     # A CHORD token asks for a power chord at whatever degree it names — Argent
     # voices root+5th+octave off any single note, so the old "only the open root
@@ -81,6 +138,8 @@ def ks_slot_for(art, is_root, power_chords):
             return "pwr_mute"
         if ring:
             return "pwr_sustain"
+    if art in _PM_ARTS or art == "accent":
+        return "mute"
     return "sustain" if ring else "mute"   # else: mute, ghost, melodic/chug
 
 # articulation -> mod-wheel palm-mute depth center, used ONLY on maps that mute
@@ -98,8 +157,15 @@ ART_MUTE = {
 # the next attack, so a same-pitch chug re-picks cleanly instead of flamming.
 # A ghost stays a dead click.
 ART_LEN = {
+    # Fractions are the authored body BEFORE the 12 ms / 3 ms rules. A contiguous
+    # mute is then shortened to end MUTE_HOLD_MS before the next onset; a
+    # non-slur is never allowed closer than NONLEGATO_CLAMP_MS. Ghosts and
+    # staccato stay short (a ghost is a click; staccato is ~55% of its slot).
     "mute": 0.95, "accent": 0.95, "sustain": 1.0, "let_ring": 1.0, "ghost": 0.4,
     "mute_ring": 1.0, "chord": 1.0,
+    "pm1": 0.95, "pm2": 0.95, "pm3": 0.95, "pm4": 0.95, "pm5": 0.95,
+    "pinch": 1.0, "rake": 1.0, "tremolo": 1.0, "nat_harm": 1.0, "art_harm": 1.0,
+    "staccato": 0.55, "choke": 0.45, "tapping": 1.0,
 }
 
 NO_REPEAT_GAP = 4        # successive same-pitch chugs differ by at least this
@@ -205,7 +271,12 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         else:
             depth = _clamp(ART_MUTE.get(art, 100) + mrng.randint(-4, 4), 0, 127)
 
-        ks_slot = None if is_bass else ks_slot_for(art, interval == 0, power_chords)
+        if engine_for(gm, is_bass) == "umansky":
+            ks_slot = _umansky_slot(art)
+        elif is_bass or not gm.get("keyswitches", bool(ks_notes)):
+            ks_slot = None
+        else:
+            ks_slot = ks_slot_for(art, interval == 0, power_chords)
 
         # a TIED note is held for its full written value even when it is a mute —
         # a chug that rings out for a dotted 8th is a note value, not a blip.
@@ -220,16 +291,21 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         by_pitch.setdefault(p.pitch, []).append(p)
     for pitch, lst in by_pitch.items():
         lst.sort(key=lambda p: p.tick)
-        _, lo, hi = ART_VEL.get(lst[0].art, ART_VEL["mute"])
         prev = None
         for p in lst:
-            v = p.vel
+            # Each note stays inside ITS articulation's band. Using the first
+            # hit's band pulled a later ghost up into a chug, or a chug down
+            # into the scrape layer, whenever the two shared a pitch.
+            _, lo, hi = ART_VEL.get(p.art, ART_VEL["mute"])
+            v = _clamp(p.vel, lo, hi)
             if prev is not None and abs(v - prev) < NO_REPEAT_GAP:
                 mag = NO_REPEAT_GAP + (p.tick * 2654435761 + pitch) % 5   # 4..8
                 v = _clamp(prev + mag if v >= prev else prev - mag, lo, hi)
                 if abs(v - prev) < NO_REPEAT_GAP:
                     v = _clamp(prev - mag if prev >= hi - NO_REPEAT_GAP
                                else prev + mag, lo, hi)
+                p.vel = v
+            else:
                 p.vel = v
             prev = p.vel
 
@@ -251,6 +327,12 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         p.tick = max(0, p.tick + int(round(tick_offset(p.tick) + tbias)))
 
     # ---- legato pass: hold ringing notes THROUGH the next attack ------------
+    # Lengths come from artic: a mute ends MUTE_HOLD_MS before the next pick,
+    # and every non-slur ends at least NONLEGATO_CLAMP_MS before the next onset.
+    # Both are absolute time, so they need the tempo the SMF will be played at.
+    bpm = float(spec.get("tempo") or 120)
+    hold_ticks = artic.ms_to_ticks(artic.MUTE_HOLD_MS, bpm, ppq)
+    clamp_ticks = artic.ms_to_ticks(artic.NONLEGATO_CLAMP_MS, bpm, ppq)
     legato = bool(gm.get("legato")) and not is_bass
     for i, p in enumerate(planned):
         nxt = planned[i + 1] if i + 1 < len(planned) else None
@@ -261,39 +343,76 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
             and (nxt.tick - p.tick) <= LEGATO_MAX_GAP * step_ticks))
         if slur:
             p.dur = max(1, nxt.tick - p.tick + LEGATO_OVERLAP)
+            p.opens_legato = True
             nxt.slurred = True
             # a slurred note is fretted, not picked — it must not land like an attack
             nxt.vel = _clamp(nxt.vel - SLUR_VEL_DROP, 1, 127)
         else:
-            # Anything NOT deliberately slurred must clear the next attack. A ring
-            # note's written length lands exactly on the next onset, so micro-timing
-            # alone used to leave a stray few-tick overlap — enough to make the
-            # engine flam or steal a voice, and never enough to actually slur.
-            p.dur = max(1, min(p.dur, nxt.tick - p.tick - 1))
+            # Mutes hold until 12 ms before the next pick, but a chug before a
+            # rest keeps its authored length (MUTE_CARRY) instead of filling
+            # the gap. Then every non-slur is clamped to end 3 ms early so a
+            # same-pitch chug re-picks instead of flamming.
+            if p.art in _MUTE_HOLD_ARTS:
+                target = nxt.tick - p.tick - hold_ticks
+                p.dur = max(1, min(p.dur, int(round(target))))
+            lim = nxt.tick - p.tick - clamp_ticks
+            if p.dur > lim:
+                p.dur = max(1, int(round(lim)))
 
-    last_slot = None
+    last_sig = None
     last_depth = None
+    legato_on = None
+    engine = gm.get("engine")
     for p in planned:
         tick = p.tick
 
-        # slide INTO this note: Argent's Slide keyswitch, fired just ahead of the
-        # attack it governs. Paired with the overlap above, the engine glides from
-        # the previous pitch instead of picking a fresh one.
-        if p.slide and "slide" in ks_notes and not is_bass:
+        # Legato on (114) before a slur, legato off (115) on the next picked
+        # note. A phrase with no slurs leaves the library default alone.
+        if engine == "argent" and (p.opens_legato or p.slurred) and legato_on is not True:
+            ks_pitch, ks_vel = ks_notes["legato_on"]
+            events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 4),
+                           "pitch": ks_pitch, "vel": ks_vel,
+                           "dur": KS_TICKS, "chan": 0})
+            legato_on = True
+        elif engine == "argent" and legato_on is True and not (p.opens_legato or p.slurred):
+            ks_pitch, ks_vel = ks_notes["legato_off"]
+            events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 4),
+                           "pitch": ks_pitch, "vel": ks_vel,
+                           "dur": KS_TICKS, "chan": 0})
+            legato_on = False
+
+        # slide INTO this note. Argent: slide KS just ahead of the attack.
+        # Umansky: force-string key, then the slide articulation. Both land
+        # before the note they govern.
+        if p.slide and engine == "argent" and "slide" in ks_notes:
             sl_pitch, sl_vel = ks_notes["slide"]
             events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 2),
                            "pitch": sl_pitch, "vel": sl_vel,
                            "dur": KS_TICKS, "chan": 0})
-
-        # articulation keyswitch: fire only when the slot changes (Mute <-> Sustain
-        # as the riff moves between chugs and let-rings). A KS note sits a few
-        # ticks before the note it governs so the engine has switched in time.
-        if p.ks_slot is not None and p.ks_slot != last_slot and p.ks_slot in ks_notes:
-            ks_pitch, ks_vel = ks_notes[p.ks_slot]
-            events.append({"type": "note", "tick": max(0, tick - KS_LEAD),
-                           "pitch": ks_pitch, "vel": ks_vel,
+        elif p.slide and engine == "umansky":
+            events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 2),
+                           "pitch": artic.force_string_for(p.pitch),
+                           "vel": artic.UMANSKY_FORCE_VEL,
                            "dur": KS_TICKS, "chan": 0})
-            last_slot = p.ks_slot
+            sl_pitch, sl_vel = UMANSKY_KS_NOTES["slide"]
+            events.append({"type": "note", "tick": max(0, tick - KS_LEAD),
+                           "pitch": sl_pitch, "vel": sl_vel,
+                           "dur": KS_TICKS, "chan": 0})
+            last_sig = (sl_pitch, sl_vel)
+
+        # articulation keyswitch. Resend when the pitch OR the velocity changes,
+        # so sustain -> rake -> pinch (all MIDI 0) actually switches, and so
+        # Umansky re-sends finger (0) after a ghost. A KS sits a few ticks
+        # before the note it governs.
+        if p.ks_slot is not None and p.ks_slot in ks_notes and not (
+                p.slide and engine == "umansky"):
+            ks_pitch, ks_vel = ks_notes[p.ks_slot]
+            sig = (ks_pitch, ks_vel)
+            if sig != last_sig:
+                events.append({"type": "note", "tick": max(0, tick - KS_LEAD),
+                               "pitch": ks_pitch, "vel": ks_vel,
+                               "dur": KS_TICKS, "chan": 0})
+                last_sig = sig
 
         # mod-wheel ride only on maps that mute that way
         if p.depth is not None and p.depth != last_depth:

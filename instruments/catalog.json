@@ -5,22 +5,39 @@
    "library": "Shreddage 3.5 Argent (9-string, low C#)",
    "maps": {"guitar": "argent_e"},
    "tags": ["rhythm", "left"],
-   "notes": "Hard-left rhythm guitar. Keyswitches live in the guitar map; lowest playable note is 25 (low C#); notes below 25 are articulations, not pitches. Upper limit not yet verified."
+   "pitch_offset": -3,
+   "label_offset": -3,
+   "notes": "Hard-left rhythm guitar. Keyswitches live in composer.artic (the guitar map imports them). Lowest playable note is 25 (low C#); MIDI 24 is the thrash keyswitch. pitch_offset -3 is MEASURED (2026-10-21): MIDI 28 sounds C#1 with Transpose at 0. Re-measure with composer.measure on a new patch."
   },
   "argent-r": {
    "role": "guitar",
    "library": "Shreddage 3.5 Argent (9-string, low C#)",
    "maps": {"guitar": "argent_e"},
+   "pitch_offset": -3,
+   "label_offset": -3,
    "tags": ["rhythm", "right"],
-   "notes": "Hard-right rhythm guitar, the double of argent-l."
+   "notes": "Hard-right rhythm guitar, the double of argent-l. Same measured pitch_offset -3."
   },
   "nolly-bass": {
    "role": "bass",
    "library": "GGD Nolly Bass (Dingwall NG2 6-string)",
    "maps": {"bass": "nolly_e"},
    "range": [28, 79],
+   "pitch_offset": 0,
+   "label_offset": 0,
+   "pitch_offset_unverified": true,
    "tags": ["pick"],
-   "notes": "Floor is E0 (28); drop tunings below E take the root an octave up."
+   "notes": "Floor is E0 (MIDI 28). pitch_offset 0 is UNVERIFIED (never FFT-measured). The paired riff root is derived from the guitar's sounding pitch and folded up into this range; it is not MIDI 28 just because the guitar sends 28."
+  },
+  "umansky-bass": {
+   "role": "bass",
+   "library": "Submission Audio Umansky Bass",
+   "maps": {"bass": "umansky_b"},
+   "range": [35, 84],
+   "pitch_offset": -12,
+   "label_offset": 0,
+   "tags": ["finger"],
+   "notes": "label_offset 0: MIDI 40 is labelled E1 and was measured at 41.2 Hz, so the label is the real pitch. pitch_offset -12 is that same measurement against scientific MIDI (note 40 would be ~82 Hz). Argent MIDI 28 (sounds C#1) matches Umansky MIDI 37. Default tuning floor is B0 (35). Slides need the force-string keys 122-127. Re-measure per rig."
   },
   "monarch-drums": {
    "role": "drums",
