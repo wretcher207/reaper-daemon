@@ -214,3 +214,22 @@ def test_an_unknown_kit_is_not_guessed():
     b = Bridge()                       # three GM-ish names: too few to call
     rc, lines, _ = run(b)
     assert rc == 0 and not any("recognised" in l for l in lines)
+
+
+def test_humanize_recognises_a_known_kit_too():
+    from drumgen.groovekit import VOICE_PROFILE
+    data = take_data()
+    for n in data["notes"]:
+        n["pitch"] = 24 if n["pitch"] == 36 else 28
+    data["note_names"] = MONARCH_NAMES
+    b = Bridge(data)
+    rc, lines, _ = reaperd.humanize_take(REPO, track="Drums", dry_run=True, sender=b)
+    assert rc == 0 and any("RS Monarch" in l for l in lines) and not b.writes
+    b2 = Bridge(data)
+    b2.write_ok = False
+    reaperd.humanize_take(REPO, track="Drums", sender=b2)
+    lo, hi = VOICE_PROFILE["RS Monarch"]["kick_vel"]
+    kicks = {n["index"] for n in data["notes"] if n["pitch"] == 24}
+    vels = [e["velocity"] for e in b2.writes[0][1]["edits"] if e["index"] in kicks]
+    # weak-foot hits may dip a few under the floor by design; none far below
+    assert vels and min(vels) >= lo - 9 and max(vels) <= hi + 5
