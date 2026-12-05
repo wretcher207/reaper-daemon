@@ -186,3 +186,31 @@ def test_tool_needs_reaper_and_a_track(monkeypatch):
     out = call({"track": "Drums", "mode": "gate", "start_bar": 1, "bars": 1,
                 "phrase": "4+4"})
     assert out["isError"] is True and "REAPER_DOWN" in out["content"][0]["text"]
+
+
+# ---- a known kit is recognised from the take's own note names ----------------
+
+MONARCH_NAMES = {"24": "Kick", "28": "Snare Rimshot", "38": "Rack 1", "37": "Rack 2",
+                 "36": "Floor L", "35": "Floor R1", "49": "Left Crash",
+                 "54": "Right Crash", "56": "China", "51": "Splash",
+                 "62": "Ride Bow Tip", "63": "Ride Bell Tip"}
+
+
+def test_a_known_kit_is_recognised_and_uses_its_velocity_rules():
+    from drumgen.groovekit import VOICE_PROFILE
+    data = take_data()
+    for n in data["notes"]:
+        n["pitch"] = 24 if n["pitch"] == 36 else 28
+    data["note_names"] = MONARCH_NAMES
+    b = Bridge(data)
+    rc, lines, summary = run(b, apply=True)
+    assert rc == 0 and any("RS Monarch" in l for l in lines)
+    lo, hi = VOICE_PROFILE["RS Monarch"]["kick_vel"]
+    new = b.writes[0][1]["insert"]
+    assert new and all(lo <= n["velocity"] <= hi for n in new)
+
+
+def test_an_unknown_kit_is_not_guessed():
+    b = Bridge()                       # three GM-ish names: too few to call
+    rc, lines, _ = run(b)
+    assert rc == 0 and not any("recognised" in l for l in lines)
