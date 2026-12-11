@@ -25,6 +25,7 @@
     "no_repeat_render_gap": 4,
     "no_repeat_gap": 3,
     "soft_ceiling": null,
+    "left_foot": "alternate",
     "family_band": {
       "kick":         [102, 96, 114],
       "snare_center": [100, 86, 116],

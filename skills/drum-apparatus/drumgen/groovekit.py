@@ -534,6 +534,7 @@ def render(sections, params, rng):
     no_repeat = style["no_repeat"]
     repeat_gap = style["no_repeat_render_gap"]
     knee = style["soft_ceiling"]
+    left_foot = style["left_foot"]
 
     def pitch_for(role):
         r = role
@@ -639,13 +640,20 @@ def render(sections, params, rng):
         if kick_lane_idx is not None:
             _, full = lane_cells[kick_lane_idx]
             count = kick_alt_count
+            fast = step_qn <= 0.25 + 1e-9
             for gstep, c in enumerate(full):
                 if c != CELL_REST:
+                    if left_foot == "runs":
+                        # Only a fast run brings the left foot in, and each
+                        # run starts on the right.
+                        joined = fast and gstep > 0 and full[gstep - 1] != CELL_REST
+                        count = count + 1 if joined else 0
                     foot = "KICK_R" if count % 2 == 0 else "KICK_L"
                     kick_foot_at[gstep] = foot
                     if foot == "KICK_L":
                         bar_has_left[gstep // grid] = True
-                    count += 1
+                    if left_foot != "runs":
+                        count += 1
             kick_alt_count = count
         # explicit kick_l lanes also lift the pedal in their bar
         for lane, full in lane_cells:

@@ -15,6 +15,9 @@ bands and rules from here instead of hard-coding one musician's kit. The keys:
   soft_ceiling                 render: a velocity past (band top - this) bends
                                toward the top instead of clamping flat; null =
                                hard clamp
+  left_foot                    "alternate": every other kick hit is the left
+                               foot (and lifts the hat pedal for that bar);
+                               "runs": only fast consecutive kicks alternate
   family_band                  {family: [center, lo, hi]} for humanize
   voice_profiles               {map name: {...}} per-kit bands (see metal.json)
 
@@ -51,6 +54,7 @@ def _fallback():
             "kick_run_band": KICK_RUN_BAND, "cymbal_shell_boost": CYMBAL_SHELL_BOOST,
             "role_curve": dict(HAT_CURVE), "no_repeat": True,
             "no_repeat_render_gap": 4, "no_repeat_gap": 3, "soft_ceiling": None,
+            "left_foot": "alternate",
             "family_band": dict(FAMILY_BAND), "voice_profiles": VOICE_PROFILE}
 
 

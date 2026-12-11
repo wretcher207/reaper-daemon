@@ -1,5 +1,11 @@
 import json
-from drumgen.catalog import load_maps, load_grooves, ROLE_KEYS
+
+import pytest
+
+from drumgen import meter
+from drumgen.catalog import (GENRE_FAMILIES, OPTIONAL_ROLE_KEYS, ROLE_KEYS,
+                             groove_dsl, load_grooves, load_maps)
+from drumgen.groovekit import FEEL_CENTER, LANE_ROLE, TIMINGS, build, parse_dsl
 
 
 def test_four_maps_with_required_roles():
@@ -19,7 +25,8 @@ def test_rs_monarch_known_notes():
 
 
 def test_grooves_count_and_validity():
-    grooves = load_grooves()
+    # The original metal vocabulary: legacy step-string entries (no "lanes").
+    grooves = [g for g in load_grooves() if "lanes" not in g]
     assert len(grooves) == 50  # 38 non-breakdown + 12 breakdown grooves (cymbal lane), 10 categories
     cats = {g["category"] for g in grooves}
     assert len(cats) == 10
@@ -58,3 +65,63 @@ def test_breakdown_grooves_have_cymbal_lane():
         assert name in grooves, f"missing {name}"
     # Half-Time Blast should default to ride from catalog
     assert grooves["Half-Time Blast"]["power_hand"] == "ride"
+
+
+# ---- genre grooves (lanes entries) ------------------------------------------
+
+LANE_GROOVES = [g for g in load_grooves() if "lanes" in g]
+
+
+def test_every_genre_family_has_8_to_12_grooves():
+    for family in GENRE_FAMILIES:
+        n = sum(1 for g in LANE_GROOVES if g["category"] == family)
+        assert 8 <= n <= 12, (family, n)
+    assert {g["category"] for g in LANE_GROOVES} == set(GENRE_FAMILIES)
+    names = [g["name"] for g in LANE_GROOVES]
+    legacy = {g["name"] for g in load_grooves() if "lanes" not in g}
+    assert len(names) == len(set(names)) and not set(names) & legacy
+
+
+@pytest.mark.parametrize("g", LANE_GROOVES, ids=lambda g: g["name"])
+def test_lane_groove_schema(g):
+    m = meter.parse_meter(g["meter"])
+    assert g["dynamic"] in FEEL_CENTER
+    lo, hi = g["tempo"]
+    assert 40 <= lo <= hi <= 240
+    assert g.get("timing", "human") in TIMINGS
+    if "swing" in g:
+        meter.parse_swing(g["swing"])
+        assert g.get("swing_unit", 8) in meter.SWING_UNITS
+    grid = g["grid"]
+    assert grid >= 1 and g["lanes"]
+    lengths = {len(c) for c in g["lanes"].values()}
+    for lane, cells in g["lanes"].items():
+        assert lane in LANE_ROLE, lane
+        assert set(cells) <= set(".xXof"), lane
+        assert len(cells) % grid == 0, lane
+    assert len(lengths) == 1 and max(lengths) // grid in (1, 2)
+    assert m[:2] == (4, 4) or g["meter"] != "4/4"
+
+
+@pytest.mark.parametrize("style", ["neutral", "metal"])
+@pytest.mark.parametrize("g", LANE_GROOVES, ids=lambda g: g["name"])
+def test_lane_grooves_render_on_gm(g, style):
+    text = groove_dsl(g, map_name="GM Standard", bars=2)
+    sec = parse_dsl(text)["sections"][0]
+    assert sec["meter"] == meter.parse_meter(g["meter"])
+    events, info = build(text, seed=1, style=style)
+    assert events and info["bars"] == 2
+    assert not [w for w in info["warnings"] if "no note" in w]
+
+
+def test_legacy_grooves_are_not_converted():
+    with pytest.raises(ValueError):
+        groove_dsl(load_grooves()[0])
+
+
+def test_gm_carries_the_optional_percussion_roles_only():
+    maps = load_maps()
+    assert all(r in maps["GM Standard"] for r in OPTIONAL_ROLE_KEYS)
+    for name in ("RS Monarch", "Odeholm Default", "Ultimate Heavy Drums (MDL Tone)",
+                 "Sleep Token II by MixWave"):
+        assert not set(OPTIONAL_ROLE_KEYS) & set(maps[name]), name

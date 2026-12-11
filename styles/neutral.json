@@ -18,6 +18,7 @@
     "no_repeat_render_gap": 4,
     "no_repeat_gap": 3,
     "soft_ceiling": 15,
+    "left_foot": "runs",
     "family_band": {
       "kick":         [96, 40, 124],
       "snare_center": [96, 50, 124],
