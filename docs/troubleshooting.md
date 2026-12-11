@@ -10,8 +10,8 @@ stale heartbeat inside the first minute is not a failure. Wait, then run
 
 ## A tool says REAPER_NOT_RUNNING or times out
 
-`REAPER_NOT_RUNNING` means what it says: start REAPER and the bridge loads with
-it. A `TIMEOUT` with REAPER open usually means a dialog is waiting for a click
+For `REAPER_NOT_RUNNING`, start REAPER and the bridge loads with it. A
+`TIMEOUT` with REAPER open usually means a dialog is waiting for a click
 inside REAPER, which stops the bridge until it is closed. `get_status` (or
 `python3 reaperd.py status`) shows which one you have.
 
