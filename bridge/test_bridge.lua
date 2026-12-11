@@ -2427,10 +2427,14 @@ end)()
 -- A config that opens but cannot be read must fail closed, never be
 -- replaced by defaults (that would drop a saved auth_token).
 do
-  local real_open, writes = io.open, 0
+  -- The read fails, and any later open says the file is gone (it was moved
+  -- in between): still not a first run.
+  local real_open, writes, opens = io.open, 0, 0
   io.open = function(path, mode)
     if tostring(path):find("bridge_config.json", 1, true) then
       if tostring(mode):find("w", 1, true) then writes = writes + 1; return nil, "blocked" end
+      opens = opens + 1
+      if opens > 1 then return nil, "bridge_config.json: No such file or directory" end
       return { read = function() return nil end, close = function() end }
     end
     return real_open(path, mode)
