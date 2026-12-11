@@ -90,7 +90,7 @@ def test_launch_starts_a_closed_reaper_on_linux(tmp_path, monkeypatch):
     root, now, launched = str(tmp_path), time.time(), []
     monkeypatch.setattr(watchdog.reaperd, "reaper_running", lambda: None)
     monkeypatch.setattr(watchdog.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(watchdog, "_pgrep_found_nothing", lambda: False)
+    monkeypatch.setattr(watchdog, "_pgrep_reaper", lambda: None)
     _heartbeat(root, 300, now)
     # A failed probe (pgrep missing, timed out) stays unknown: no launch.
     r = watchdog.check(root, launch=True, sweep=False, now=now, exe="reaper",
@@ -98,7 +98,14 @@ def test_launch_starts_a_closed_reaper_on_linux(tmp_path, monkeypatch):
                        launcher=lambda exe: launched.append(exe) or True)
     assert launched == [] and r["reaper_running"] is None
     assert any("pgrep failed" in p for p in r["problems"])
-    monkeypatch.setattr(watchdog, "_pgrep_found_nothing", lambda: True)
+    # REAPER appeared between the two probes: a match, not a failure.
+    monkeypatch.setattr(watchdog, "_pgrep_reaper", lambda: True)
+    r = watchdog.check(root, launch=True, sweep=False, now=now, exe="reaper",
+                       wait_after_launch=0, dialogs=[],
+                       launcher=lambda exe: launched.append(exe) or True)
+    assert launched == [] and r["reaper_running"] is True
+    assert not any("pgrep failed" in p for p in r["problems"])
+    monkeypatch.setattr(watchdog, "_pgrep_reaper", lambda: False)
     r = watchdog.check(root, launch=True, sweep=False, now=now, exe="reaper",
                        wait_after_launch=0, dialogs=[],
                        launcher=lambda exe: launched.append(exe) or True)
