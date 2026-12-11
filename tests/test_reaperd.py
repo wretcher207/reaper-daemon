@@ -476,6 +476,11 @@ def test_startup_block_watchdog_understands_json_locks():
     assert "RENDER_LOCK_MAX_AGE = 6 * 3600" in block
     assert "reaper.defer(watchdog)" in block
     assert "os.remove(lockfile)" not in block
+    # Startup must never pop the ReaScript console: "bridge already running"
+    # is a normal condition, and diagnostics belong in logs/startup.log.
+    assert "ShowConsoleMsg" not in block
+    assert "BRIDGE_ALREADY_RUNNING" in block
+    assert "logs/startup.log" in block
 
 
 # --- verify/measure --json honesty on non-finite floats ---------------------

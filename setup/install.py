@@ -27,6 +27,12 @@ Each has a --no- form, and a specific flag beats --allow-disk-writes on the
 same command line: --allow-disk-writes --no-project-save means "everything
 except overwriting my project".
 
+A fifth gate stands apart. run_script executes Lua the agent writes or names,
+with the whole ReaScript API, so --allow-disk-writes does not open it and the
+old allow_risk_level_3 key never did:
+
+    python3 setup/install.py --allow-script-execution   # run_script
+
 After installing, (re)start REAPER, then verify the bridge is live:
     python3 reaperd.py send commands/examples/get_context.json --wait
 """
@@ -68,7 +74,20 @@ def block_text(bridge_dir):
         '  local bridge_file = BRIDGE_DIR .. "/reaper_agent_bridge.lua"\n'
         '  local repo_root = BRIDGE_DIR:match("^(.+)[/\\\\][^/\\\\]+$") or BRIDGE_DIR\n'
         '  local lockfile = repo_root .. "/logs/bridge.lock"\n'
+        '  local logfile = repo_root .. "/logs/startup.log"\n'
         "  local RENDER_LOCK_MAX_AGE = 6 * 3600\n"
+        "  local missing_logged = false\n"
+        "\n"
+        "  -- Startup diagnostics go to logs/startup.log, never to the ReaScript\n"
+        "  -- console: a normal \"bridge already running\" must not pop a window at\n"
+        "  -- REAPER launch.\n"
+        "  local function log_startup(message)\n"
+        '    local f = io.open(logfile, "ab")\n'
+        "    if f then\n"
+        '      f:write(os.date("!%Y-%m-%dT%H:%M:%SZ") .. " [agent-bridge] " .. message .. "\\n")\n'
+        "      f:close()\n"
+        "    end\n"
+        "  end\n"
         "\n"
         "  local function read_lock()\n"
         '    local f = io.open(lockfile, "r")\n'
@@ -91,17 +110,27 @@ def block_text(bridge_dir):
         "  end\n"
         "\n"
         "  local function load_bridge()\n"
-        '  local f = io.open(bridge_file, "r")\n'
-        "    if f then\n"
-        "      f:close()\n"
-        "      REAPER_AGENT_BRIDGE_DIR = BRIDGE_DIR\n"
-        "      local ok, err = pcall(dofile, bridge_file)\n"
-        "      if not ok then\n"
-        '        reaper.ShowConsoleMsg("[agent-bridge] startup load failed: " .. tostring(err) .. "\\n")\n'
+        '    local f = io.open(bridge_file, "r")\n'
+        "    if not f then\n"
+        "      if not missing_logged then\n"
+        "        missing_logged = true\n"
+        '        log_startup("startup: bridge NOT found at " .. bridge_file ..\n'
+        '          " -- repo moved/renamed? re-run setup/install.py from the bridge folder.")\n'
         "      end\n"
-        "    else\n"
-        '      reaper.ShowConsoleMsg("[agent-bridge] startup: bridge NOT found at " .. bridge_file ..\n'
-        '        " -- repo moved/renamed? re-run setup/install.py from the bridge folder.\\n")\n'
+        "      return\n"
+        "    end\n"
+        "    f:close()\n"
+        "    -- A fresh lock means a live bridge already owns this REAPER instance.\n"
+        "    -- Loading a second copy is expected to refuse with BRIDGE_ALREADY_RUNNING;\n"
+        "    -- that is normal, not an error, and must stay silent.\n"
+        "    if not lock_is_stale(read_lock(), os.time()) then return end\n"
+        "    REAPER_AGENT_BRIDGE_DIR = BRIDGE_DIR\n"
+        "    local ok, err = pcall(dofile, bridge_file)\n"
+        "    if not ok then\n"
+        "      local message = tostring(err)\n"
+        '      if not message:find("BRIDGE_ALREADY_RUNNING", 1, true) then\n'
+        '        log_startup("startup load failed: " .. message)\n'
+        "      end\n"
         "    end\n"
         "  end\n"
         "\n"
@@ -114,7 +143,6 @@ def block_text(bridge_dir):
         "    if now - watchdog_last >= watchdog_interval then\n"
         "      watchdog_last = now\n"
         "      if lock_is_stale(read_lock(), os.time()) then\n"
-        '        reaper.ShowConsoleMsg("[agent-bridge] watchdog: bridge stopped, restarting...\\n")\n'
         "        load_bridge()\n"
         "      end\n"
         "    end\n"
@@ -155,6 +183,11 @@ def write(path, text):
 #
 # allow_risk_level_3 stays the fallback for any gate not named in the file, so
 # every config written before the split behaves exactly as it did.
+#
+# A fourth gate, allow_script_execution (2026-10-20), covers run_script: Lua the
+# agent writes or names runs inside REAPER with the whole API. It is not a disk
+# write and undo does not bound it, so it has NO allow_risk_level_3 fallback and
+# --allow-disk-writes does not open it. Only its own flag does.
 
 # gate key -> (CLI flag stem, what it covers)
 GATES = (
@@ -164,8 +197,14 @@ GATES = (
      "save the project over its .rpp"),
     ("allow_preference_writes", "preference-writes",
      "change REAPER's own preferences"),
+    ("allow_script_execution", "script-execution",
+     "run Lua scripts it writes or names (run_script)"),
 )
+# The script gate is not a disk-write gate: --allow-disk-writes leaves it
+# alone and the bridge never reads it from allow_risk_level_3.
+DISK_GATES = GATES[:3]
 LEGACY_GATE = "allow_risk_level_3"
+SCRIPT_GATE = "allow_script_execution"
 
 
 def config_path(repo_root):
@@ -198,6 +237,8 @@ def gate_state(config, key):
     specific = config.get(key)
     if isinstance(specific, bool):
         return specific
+    if key == SCRIPT_GATE:
+        return False  # strict: no legacy fallback, matching the bridge
     return config.get(LEGACY_GATE) is True
 
 
@@ -243,7 +284,7 @@ def print_gate_status(repo_root):
         else:
             print(f"           turn off with: {py} setup/install.py --no-{flag}")
     print("  Track, FX, and automation commands work either way. They are")
-    print("  undoable; these four write to disk.")
+    print("  undoable; the gates cover what undo cannot take back.")
     print("  A change applies when the bridge next loads: send the")
     print("  reload_bridge command, or restart REAPER.")
 
@@ -391,7 +432,7 @@ def main(argv=None):
     updates = {}
     if args.disk_writes is not None:
         updates[LEGACY_GATE] = args.disk_writes
-        for key, _flag, _covers in GATES:
+        for key, _flag, _covers in DISK_GATES:
             updates[key] = args.disk_writes
     for key, _flag, _covers in GATES:
         chosen = getattr(args, key)

@@ -258,6 +258,7 @@ def riff_to_kicks(rpp_path, track_name, bars=4, start_bar=0, grid=16,
 
 if __name__ == "__main__":
     import sys
+    from . import counting
     rpp, track = sys.argv[1], sys.argv[2]
     bars = int(sys.argv[3]) if len(sys.argv) > 3 else 4
     start = int(sys.argv[4]) if len(sys.argv) > 4 else 0
@@ -271,3 +272,4 @@ if __name__ == "__main__":
         kick = onsets_to_kick_grid(times, tempo, bars, 16, pos, start)
         print(f"\n--- keep {pct}% strongest ({len(times)} onsets) ---")
         print(format_grid(kick, 16))
+        print("counting: " + counting.describe(counting.detect_counting(kick, 16)))

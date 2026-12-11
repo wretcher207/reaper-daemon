@@ -206,6 +206,36 @@ Or `"length_bars": 8` instead of `end`. `{ "clear": true }` clears it.
 
 ### set_tempo
 `{ "bpm": 174 }`
+Moves the project's base tempo only. For a tempo change at a bar, or a meter
+change, use the tempo map below.
+
+### get_tempo_markers
+`{}` reads the tempo map: `count`, `base_tempo`, `at_start` (`bpm`, `numerator`,
+`denominator`) and `markers`, each with `index`, `time`, `bar`, `measure`, `beat`,
+`bpm`, `linear` and `has_time_signature`, plus `numerator` and `denominator` on a
+marker that changes the meter. REAPER adds a marker at 0 for the base tempo the
+first time the map is written.
+
+### set_tempo_marker
+```json
+{ "position": { "type": "bar", "bar": 17 }, "bpm": 140 }
+{ "position": { "type": "bar", "bar": 33 }, "numerator": 7, "denominator": 8 }
+{ "index": 2, "bpm": 150, "linear": true }
+```
+A positioned tempo change, time-signature change, or both; what a mid-song
+change actually needs. Rules: a new marker needs `position` and at least `bpm`
+or a time signature; a time-signature change needs a `bar` position, because
+REAPER keeps meter changes on bar lines; a meter-only marker inherits the tempo
+in force at that bar; `index` edits an existing marker and keeps whatever the
+payload leaves out; `denominator` must be 1, 2, 4, 8, 16, 32 or 64. The reply
+reads the marker back (`marker`, `created`, `count`) and fails with
+`TEMPO_MARKER_VERIFY_FAILED` if nothing is there. Errors: `BAD_TEMPO`,
+`BAD_TIME_SIGNATURE`, `TIME_SIGNATURE_NEEDS_BAR`, `NO_TEMPO_MARKER`,
+`BAD_POSITION`.
+
+### delete_tempo_marker
+`{ "index": 2 }` or `{ "position": { "type": "bar", "bar": 33 } }` (a marker must
+sit exactly there). Reply: `deleted` (the marker as it was) and `count`.
 
 ### render
 Gated — requires `allow_audio_writes: true` in `bridge_config.json`
@@ -219,12 +249,16 @@ one class of mutation undo cannot reach, so each is gated:
 | `allow_audio_writes` | `render`, `capture_track_audio` — writes NEW files |
 | `allow_project_save` | `save_project` — overwrites the open `.rpp` |
 | `allow_preference_writes` | `set_media_offline_when_inactive` — REAPER's own prefs |
+| `allow_script_execution` | `run_script` — Lua the agent writes or names, with the whole API |
 
 A gate not present in the config falls back to `allow_risk_level_3`, which is
 why every config written before the 2026-09-02 split still behaves as it did
 and why that key still means "all of it". A specific key wins over the fallback
 in both directions, and only a real boolean counts — a string falls back.
-Measuring a mix needs `allow_audio_writes` alone.
+Measuring a mix needs `allow_audio_writes` alone. The script gate is the one
+exception: `allow_risk_level_3` never opens it and `--allow-disk-writes` leaves
+it closed, because a script can do anything the API can, not just write files.
+The save and render actions run through `run_action` obey the first two gates.
 
 The config is read once per bridge load, so apply a change with `reload_bridge`;
 a REAPER restart also works but is not required.
@@ -801,6 +835,64 @@ deletes across every track.
 
 ---
 
+## Audio timing
+
+Nudge the timing of recorded audio with native stretch markers, without ever
+rewriting the source file. Read first, plan, then write against that read: the
+writer refuses anything that changed in between. Both are reached through
+`reaperd.py cmd`; there is no MCP tool for them.
+
+### get_audio_timing
+Read-only. Pick the item the way `get_transcription_source` does
+([docs/transcription-protocol.md](../docs/transcription-protocol.md)): `item_guid`,
+or a track selector with an optional zero-based `item_index`, or exactly one
+selected item.
+```json
+{ "target_track_name": "gtr-l", "item_index": 0 }
+```
+Returns the source snapshot (`project_token`, `project_path`, `track_guid`,
+`track_name`, `item_guid`, `take_guid`, `source_file`, `source_type`,
+`position`, `length`, `source_offset`, `playrate`, `pitch`, `scope`) plus
+`stretch_markers` (`position` and `source_position` in seconds, `slope`),
+`preserve_pitch` (1 or 0), `locked` and `global_automation_override`.
+
+Same source rules as `get_transcription_source`, except that existing stretch
+markers are read rather than refused: an audio take at original speed and
+pitch, no take FX or take envelopes, not reversed or a section, at most 600 s,
+not running past the end of its file.
+
+### apply_audio_timing
+```json
+{ "edits": [ { "source": { "...": "the get_audio_timing snapshot for this item" },
+               "markers": [ { "position": 0,     "source_position": 0.8 },
+                            { "position": 1.01,  "source_position": 1.8 },
+                            { "position": 4,     "source_position": 4.8 } ] } ],
+  "validate_only": false }
+```
+Writes stretch markers on 1-100 items in one undo block. `position` is seconds
+from the item start; `source_position` is seconds into the source file. Each
+edit is checked before anything is written:
+
+- `source` must still match the live item on every identity, position, length,
+  offset, playrate and pitch field (`SOURCE_CHANGED: <field>`), one edit per item.
+- The take must have no stretch markers yet (`UNSUPPORTED_SOURCE`); a retry
+  over its own earlier markers is refused, so clear them before redoing a pass.
+- Transport stopped (`TRANSPORT_ACTIVE`), item unlocked (`ITEM_LOCKED`),
+  preserve pitch on (`PITCH_PRESERVATION_REQUIRED`).
+- 2-5000 markers. The first sits at position 0 on the item's source offset and
+  the last at the item's end on `source_offset + length`, so the item's
+  boundaries never move (`BAD_MARKER: fixed item boundary anchors required`).
+- No marker moves audio more than 40 ms (`BAD_MARKER: maximum timing
+  correction is 40ms`), and between neighbors both times increase with a local
+  stretch from 0.75 to 1.333 (`BAD_MARKER: nonmonotonic or excessive local stretch`).
+
+`validate_only: true` runs every check and returns `{validated, items}` without
+writing. Otherwise every marker is read back after insertion; the reply is
+`{verified: true, items: [{item_guid, markers, verified}]}`. On any failure the
+command deletes the markers it added to the items it touched and errors with
+`ROLLED_BACK: <reason>`, or `ROLLBACK_UNCONFIRMED: <reason>` if it couldn't
+confirm the cleanup. One REAPER undo reverts a successful write.
+
 ## MIDI
 
 For get_transcription_source and insert_drum_transcription, see
@@ -818,6 +910,41 @@ For get_transcription_source and insert_drum_transcription, see
 > can pop a modal import dialog that blocks the bridge until dismissed. For
 > unattended use, set that preference to "in-project MIDI" once, or pre-set the
 > project's MIDI import mode.
+
+### insert_track_template
+```json
+{ "path": "C:/.../TrackTemplates/instrument-monarch-drums.RTrackTemplate" }
+```
+Adds a saved track template's tracks at the end of the active project through
+REAPER's own loader, which keeps the sends between the template's tracks. Track
+selection is restored. Result: `added` (`index`, `name`, `guid` of each new
+track) and `count`. `BAD_PATH` unless an absolute `.RTrackTemplate`,
+`TEMPLATE_NOT_FOUND`, `TEMPLATE_INSERT_FAILED` if REAPER added nothing.
+
+### new_project_tab
+```json
+{}
+```
+Opens an empty project tab (REAPER's "New project tab (ignore default template)")
+and makes it active, so following commands write into a fresh project. The
+previous tab is untouched. Refused while the transport is playing
+(`STOP_TRANSPORT`). `NEW_TAB_FAILED` if REAPER opened nothing, `NEW_TAB_NOT_EMPTY`
+if the new tab already has tracks. Result: `tab` (1-based) and `tabs`. Not an
+undoable step; close the tab to discard it.
+
+### insert_midi_events
+Create a new MIDI item from a list of notes, CC, pitch bend and program changes.
+```json
+{ "target_track_name": "Lead", "time_unit": "beats", "start_bar": 9, "length_beats": 8,
+  "events": [ { "type": "cc", "time": 0, "controller": 1, "value": 64 },
+              { "type": "note", "time": 1.5, "duration": 0.5, "pitch": 43, "velocity": 87 } ] }
+```
+`time_unit` is `seconds` (default: `start_seconds`, `length_seconds`) or `beats`
+(`start_bar` 1-based or `start_beats` in project quarter notes, plus `length_beats`).
+Event `time`/`duration` use the same unit, relative to the item start. Mixed units
+are `BAD_PAYLOAD`. All events are validated before the item is created; an insert or
+count-check failure deletes the new item. Full event reference:
+`docs/keyboard-performance.md`.
 
 ### get_midi_notes
 
@@ -969,6 +1096,91 @@ stay valid through confirmation. Results carry `applied`, `confirmed`, `invalid`
 
 The `reaperd humanize` CLI is the intended caller: it reads the take, plans the
 pass with `drumgen.humanize` (the shared taste model), and ships the edits here.
+
+### stamp_notes
+
+Delete notes by take index and insert new ones, in one undo block. The write
+path of `reaperd stamp`. `apply_note_edits` can only change notes that exist;
+this adds and removes.
+
+```json
+{ "target_track_name": "Monarch-kit", "note_count": 801,
+  "delete": [12, 13, 20],
+  "insert": [ {"ppq": 7680, "end_ppq": 7800, "pitch": 24, "velocity": 104, "channel": 0} ] }
+```
+
+`note_count` is required: if the take no longer holds that many notes the write
+is refused (`TAKE_CHANGED`). Any bad row (`STAMP_INVALID`) changes nothing.
+After writing, the take is re-read and must hold exactly the surviving notes
+plus the inserted ones, matched by tick, pitch and velocity, or the command
+fails `STAMP_UNCONFIRMED`. Results carry `deleted`, `inserted`,
+`note_count_before`, `note_count_after`.
+
+`get_midi_notes` takes an optional `"bar_grid": {"start_bar": 9, "bars": 4}`
+(bars 1-based) and then also returns `bar_grid`: each bar's `ppq`, `end_ppq`,
+`num` and `denom` in the take's ticks, plus `item.start_ppq` / `item.end_ppq`.
+That is how a caller places new notes by bar and step.
+
+---
+
+## Actions and scripts
+
+For a workflow the bridge has no verb for. `list_actions` and `run_action` reach
+REAPER's own action list (native, SWS, and any ReaScript bound to an ID);
+`run_script` runs Lua with the whole ReaScript API, behind its own gate.
+
+### list_actions
+`{ "query": "normalize items", "section": "main", "limit": 50, "offset": 0 }`
+Every word in `query` must appear in the action name or its `_SWS_...` / `_RS...`
+id (case-insensitive). Sections: `main` (default), `main_alt`, `midi_editor`,
+`midi_event_list`, `midi_inline`, `media_explorer`. `limit` caps at 200. Reply:
+`total_matches`, `returned`, `scanned` and `actions`, each with `command_id`,
+`name`, `named_id` (null for a native action) and `toggle_state` (true or false,
+null for a plain action). Needs REAPER 6.71 or newer (`UNSUPPORTED_API` before).
+
+### run_action
+```json
+{ "command_id": 40001 }
+{ "named_id": "_SWS_NORMPEAK" }
+{ "command_id": 40001, "section": "midi_editor" }
+```
+One of `command_id` (a number) or `named_id` (the string; the underscore is
+optional). Main-section actions run through `Main_OnCommand`; MIDI editor
+sections need an open editor (`NO_MIDI_EDITOR`) and run against the last focused
+one; media explorer actions cannot run through the API (`UNSUPPORTED_SECTION`).
+The action runs in an undo block. The save actions (40026, 40022, 41895) obey
+`allow_project_save` and the render actions (40015, 41824, 42230) obey
+`allow_audio_writes`, so an action cannot sidestep the gate on the bridge's own
+verb; `File: Quit REAPER` is refused. Anything else runs as given, including
+actions that open a dialog, and a dialog blocks the bridge until it is closed.
+Reply: `command_id`, `named_id`, `name`, `section`, `toggle_before`,
+`toggle_after`. Errors: `ACTION_NOT_FOUND`, `ACTION_BLOCKED`, `ACTION_REFUSED`,
+`BAD_SECTION`.
+
+### run_script
+Gated — requires `allow_script_execution: true` in `bridge_config.json`
+(`python3 setup/install.py --allow-script-execution` writes it, then
+`reload_bridge`). This gate has no `allow_risk_level_3` fallback and
+`--allow-disk-writes` does not open it: a script can do anything the API can,
+including the disk writes the other gates exist for.
+```json
+{ "code": "return reaper.CountTracks(0)" }
+{ "path": "my_edit.lua", "args": { "gain_db": -3 }, "timeout_seconds": 60 }
+```
+One of `code` (Lua source) or `path` (a `.lua` file: absolute, or relative to the
+daemon folder, then to REAPER's `Scripts` folder). `args` reaches the chunk as
+`...` and as the global `args`. The script runs with the full `reaper` API in a
+fresh global table, inside one undo block, and is stopped after
+`timeout_seconds` (default 30, max 600) with `SCRIPT_TIMEOUT`. `reaper.defer`,
+`reaper.atexit` and `reaper.runloop` are not available
+(`SCRIPT_DEFER_UNSUPPORTED`): the script must finish in one pass, because a
+deferred loop would ride the bridge's own script chain. `reaper.ShowConsoleMsg`
+output is captured into the reply (`output`, up to 64 KB) instead of opening
+the console. Reply: `return_value` (JSON types pass through, tables are copied,
+anything else is stringified), `return_count`, `output`, `output_truncated`,
+`elapsed_ms`, `path`. Errors: `SCRIPT_BLOCKED`, `SCRIPT_SYNTAX`, `SCRIPT_ERROR`
+(with traceback), `SCRIPT_NOT_FOUND`, `BAD_PATH`, `SCRIPT_ENV` (a script assigned
+to `reaper.*`).
 
 ---
 

@@ -16,7 +16,7 @@ with Claude Code, Codex, Cursor, or anything else that can read and write
 files, and an optional stdio MCP server, `reaper_mcp.py`, exposes the same
 bridge as tools for Claude Desktop and any other MCP client.
 
-macOS, Windows, Linux. Pure Lua inside REAPER, plain Python 3 outside, no
+macOS, Windows, Linux. Pure Lua inside REAPER, plain Python 3.10 or newer outside, no
 pip packages for the core bridge and MCP server.
 [Audio-to-drum MIDI transcription](docs/transcription.md) uses a separate optional
 model environment. Every change runs inside a REAPER undo block, so Ctrl+Z
@@ -48,16 +48,16 @@ measurement needs them, including `verify_change`. To do that, run:
 python3 setup/install.py --allow-audio-writes
 ```
 
-Saving the project and changing REAPER preferences have their own switches;
-see [docs/install.md](docs/install.md).
+Saving the project, changing REAPER preferences and running Lua scripts have
+their own switches; see [docs/install.md](docs/install.md).
 
 Prefer ReaPack, or want to load the bridge by hand? See [docs/install.md](docs/install.md).
 
 ### Claude plugin
 
-The repository is also a Claude plugin. It bundles the MCP server with five
-skills: setup, drum programming, drum humanizing, guitar and bass parts, and
-MIDI for an existing arrangement. The plugin drives the install above, so if
+The repository is also a Claude plugin. It bundles the MCP server with seven
+skills: setup, song planning, full song composing, drum programming, drum
+humanizing, guitar and bass parts, and MIDI for an existing arrangement. The plugin drives the install above, so if
 you added it before installing, ask Claude to set up Reaper Daemon. The setup
 skill finds what's missing, runs the clone and installer with you, asks which
 disk writes to allow, and checks that REAPER answers.
@@ -78,6 +78,13 @@ claude --plugin-dir /path/to/reaper-daemon
 The MCP server runs on your computer, next to REAPER. It works in Claude
 Code and in Cowork sessions on your machine. Chat on claude.ai loads the
 skills but can't reach REAPER.
+
+### Claude Desktop extension
+
+On Claude Desktop, download `reaper-daemon.mcpb` from the
+[latest release](https://github.com/wretcher207/reaper-daemon/releases/latest),
+open it, and pick your Reaper Daemon folder when asked. It launches the
+install above, so clone and install first. See [MCP server](docs/mcp.md).
 
 ## Mix with an AI agent
 
@@ -102,7 +109,7 @@ what the measurements do and do not prove.
 
 | Area | Commands |
 | --- | --- |
-| Project | transport, tempo, cursor, time selection, render, save |
+| Project | transport, tempo and the tempo map, cursor, time selection, render, save |
 | Tracks | add, delete, rename, select, volume, pan, mute, solo, arm, color |
 | Routing | read sends and receives, create sends, toggle master feed |
 | FX | add, remove, bypass, reorder, set parameters, write automation, save chains |
@@ -112,6 +119,7 @@ what the measurements do and do not prove.
 | Guitar and bass | `shred` renders a humanized riff, `band` cuts a whole rhythm section |
 | Discovery | `scan_fx` dumps every plugin and parameter; `discover_drum_map` reads any kit's note map |
 | Verify | measure loudness, spectrum and dynamics before and after a mix move |
+| Actions and scripts | search and run anything in REAPER's action list; run Lua by source or path, behind its own switch |
 
 The bridge knows nothing about any specific plugin or drum library. Agents
 discover what a project contains and act on it by name.
@@ -142,6 +150,7 @@ Claude Code session that always knows which track you have selected.
 | [MCP server](docs/mcp.md) | setup for Claude Desktop and other clients |
 | [Daemon Console](docs/CONSOLE.md) | the in-REAPER chat panel |
 | [Drums](docs/drums.md) | kit discovery, stem profiling, humanize |
+| [Composing workflow](docs/composing-workflow.md) | writing full songs with sampled instruments: measure, articulate, vary cymbals, verify |
 | [Drum workshop](docs/drum-workshop.md) | separate composition briefs, MIDI comparisons, scoped audition feedback |
 | [Drum transcription](docs/transcription.md) | audio to MIDI, background jobs, kit mapping |
 | [Guitar and bass](docs/guitar-bass.md) | `shred` and `band` |
@@ -149,14 +158,20 @@ Claude Code session that always knows which track you have selected.
 | [Verify](docs/verify.md) | closed-loop mix moves with measured proof |
 | [Protocol](docs/protocol.md) | the file wire format |
 | [Troubleshooting](docs/troubleshooting.md) | silent captures, stale heartbeats |
+| [Watchdog](docs/watchdog.md) | unattended runs: relaunch REAPER, dialogs, stale queue files |
+| [Song planner](docs/song-planner.md) | instrument library, song sheets, approved drafts |
+| [Keyboard performance](docs/keyboard-performance.md) | MIDI input, controller tests, CC links, saving a playable setup |
+| Plugin maps | verified parameters for [Pro-Q 4](docs/proq4_parameter_map.md), [Pro-C 3](docs/proc3_parameter_map.md), [Odeholm Thall](docs/odeholm_thall_parameter_map.md) and [Archetype Misha Mansoor X](docs/misha_parameter_map.md) |
 | [Security](docs/security.md) | trust model and the optional token |
+| [Safety](docs/safety.md) | keeping the bridge folder local |
 | [Develop](docs/develop.md) | tests, CI, repo layout |
 
-Agents should read [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md), and
+Agents should read [AGENTS.md](AGENTS.md) and
 [bridge/command_schema.md](bridge/command_schema.md). Two bundled skills,
 [arrangement-midi](skills/arrangement-midi/SKILL.md) and
 [drum-humanize](skills/drum-humanize/SKILL.md), cover MIDI composition and
-drum humanization.
+drum humanization. [song-planner](skills/song-planner/SKILL.md) plans and
+drafts whole songs from a brief, a riff or a reference.
 
 ## Security
 
@@ -186,4 +201,12 @@ Three optional pieces do more, and only if you install them:
 
 MIT. See [LICENSE](LICENSE).
 
-Keyboard performance setup, MIDI/controller tests and template saving are documented in [the performance workflow](docs/keyboard-performance.md).
+## Star History
+
+<a href="https://www.star-history.com/?repos=wretcher207%2Freaper-daemon&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=wretcher207/reaper-daemon&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=wretcher207/reaper-daemon&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=wretcher207/reaper-daemon&type=date&legend=top-left" />
+ </picture>
+</a>

@@ -3,6 +3,18 @@
 Cross-platform local bridge for controlling a running REAPER instance through MCP or
 the zero-dependency `reaperd.py` CLI.
 
+## Hard rule: composing
+
+Any agent composing or writing song parts through the daemon MUST follow the composing
+workflow. No exceptions for one-off scripts or "quick" parts:
+
+1. Read `skills/composing-workflow/SKILL.md` and the relevant sections of
+   `docs/composing-workflow.md` before writing MIDI.
+2. Before planning, read the song history with `composer.history.recent()` (last ~10
+   one-line entries; never open the full `songs/history.jsonl`). Choose a clearly
+   different key, tempo, feel and riff concept unless the user asks for similarity.
+3. After the song is verified, append exactly one entry with `history.append_song()`.
+
 ## Read only what the task needs
 
 - `HANDOFF.md`: current repo state, verified live behavior, and next work. Read the
@@ -16,12 +28,22 @@ the zero-dependency `reaperd.py` CLI.
   preserve a wildcard, and evaluate authored candidates before audition. A request
   for creative inspiration authorizes composing kick/snare ideas; it does not
   require the user to dictate the rhythm. Scoped corrections aren't global bans.
-- `skills/guitar-apparatus/`: riff notation, tuning/keyswitch maps, and the performance
-  engine behind `shred` and `band`. Read it before writing or editing a riff file.
-- `docs/CONSOLE.md`: the Daemon Console (in-REAPER panel + `console_sidecar.py`) —
+- `skills/guitar-apparatus/`: riff notation and the `shred` / `band` performance
+  engine. Read it before writing or editing a riff file. It does not own the
+  Argent/Umansky tables — it imports them.
+- `skills/composing-workflow/` + `docs/composing-workflow.md`: read before composing
+  or writing song parts (guitar/bass/drums/atmosphere) with sampled instruments:
+  measure sounding pitch, per-note articulations and note lengths (Argent, Umansky),
+  cymbal variation, section-by-section insert + read-back verify. The `composer`
+  module there (`artic`, `cymbals`, `measure`, `verify`) is the reusable helper set.
+  **`composer/artic.py` is the single source** for Argent and Umansky keyswitches,
+  palm-mute bands, the 12 ms hold / 3 ms clamp, and pitch offsets. `shred` / `band`
+  import it. Do not add a second copy under `guitargen`. Nolly's pitch offset and
+  the palm-mute layer splits are marked UNVERIFIED there; do not invent values.
+- `docs/CONSOLE.md`: the Daemon Console (in-REAPER panel + `console_sidecar.py`):
   architecture, file protocol, money/liveness rules. Read it only when the task
   touches the console; its session rules live in `docs/console_contract.md`.
-- Writing drum velocities — by any path, including a one-off script — means
+- Writing drum velocities (by any path, including a one-off script) means
   `skills/drum-apparatus/drumgen/goldenrule.py`. No drum ever hits the same velocity
   twice in a row, per drum in time order, whatever lands in between. `enforce()` to
   apply it, `violations()` to prove it before the write.
@@ -36,14 +58,7 @@ to the `insert_riff`/`cut_band`/`humanize_take` MCP tools (`insert_groove` cover
 
 ## Action boundary
 
-Public-facing Reaper Daemon content uses the canonical visual kit at
-`C:/media/reaper-daemon-visuals/`. Read its `AGENTS.md`, `extracted/IDENTITY.md`,
-and `WHERE-IT-GOES.md` before creating or changing visual content. All visual
-edits and new variants originate in that folder. Repository/site assets are
-delivery copies; follow the kit's synchronized update process so affected
-formats and the current package stay consistent. Do not invent a separate
-identity for a README, website, social post, thumbnail, or video.
-
+- If REAPER is closed and the work needs it open (testing or anything else in this project), open it.
 - For a request to inspect, explain, diagnose, or review, use read-only discovery and
   report the result. Do not mutate the REAPER project.
 - For a request to change the live project, check bridge status, inspect context, make
@@ -73,6 +88,14 @@ CLI verify exit code 2 means the mutation may already have happened but verifica
 failed. Do not retry blindly. Report it as unverified and explain that one REAPER undo
 reverts the attempted change.
 
-Current status and release facts belong in `HANDOFF.md`. Public documentation and UI copy require the appropriate voice-profile pass from the shared working agreement; live music operations do not require a writing workflow.
+## Public content and visuals
 
-If REAPER is closed and it needs to be open for testing or anything related to the work in this project; open it. 
+Public-facing Reaper Daemon content uses the canonical visual kit at
+`C:/media/video/reaper-daemon-animated/working/reaper-daemon-visuals/`. Read its `AGENTS.md`, `extracted/IDENTITY.md`,
+and `WHERE-IT-GOES.md` before creating or changing visual content. All visual
+edits and new variants originate in that folder. Repository/site assets are
+delivery copies; follow the kit's synchronized update process so affected
+formats and the current package stay consistent. Do not invent a separate
+identity for a README, website, social post, thumbnail, or video.
+
+Current status and release facts belong in `HANDOFF.md`. Tests, CI and repo layout: `docs/develop.md`.

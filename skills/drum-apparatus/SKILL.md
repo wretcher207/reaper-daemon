@@ -74,6 +74,32 @@ audio before drumming.
   so check the first render against the riff and adjust.
 - It's a PROPOSAL David corrects (the percentile is a strength heuristic, not true
   open-vs-muted). He has ears; let him pick density and dial the offset.
+- **Counting (odd groupings):** under each kick row `riff` prints the counting it
+  found, like `counting: 3+3+5+5, every bar`. When the kicks group into odd
+  lengths, NAME the grouping to David. A count is quicker for him to correct
+  than sixteen cells ("no, it's 3+3+3+3+4").
+  - Lay a count back out as lane rows with `python3 reaperd.py count "3+3+5+5"
+    --bars 4` (MCP: `count_grid`). Paste the rows into the DSL section. It
+    prints only; nothing reaches REAPER until the usual `groove` / `insert_groove`.
+  - `--reset N` starts the phrase over every N bars. The default `loop` lets an
+    odd phrase (15 or 23 steps against 16) run across the bar line.
+  - `--part A.kick=x.x` gives a block its own cells; any DSL lane works
+    (`--part B.china=X`). With no parts you get one kick on each block start
+    and nothing else. It never adds a snare. Step 2 still stands.
+  - `--file riff.phrase.json` reads a whole phrase David built in the Drum
+    Apparatus web app (Phrase Builder, Export phrase file): every lane, with
+    his modifiers already applied. The web app's velocities are dropped; the
+    engine humanizes as usual.
+  - **Stamp** (`python3 reaperd.py stamp ...`, MCP `stamp_phrase`) writes a
+    phrase onto a bar range of a take that is ALREADY there: `replace`,
+    `merge` or `gate`, kick or any other lane. Run it only when David asks for
+    it on a named take and range. Kick and snare down means the backbone is
+    locked, and stamp is how HE reopens it. Always show him the preview (the
+    default) and get a yes before `--apply`. There is no default mode: if he
+    did not say which, ask. It never touches his own notes' velocities, and it
+    does not save the project.
+  - "block 1 is silent" means the riff starts after the downbeat. Check
+    `offset_steps` before trusting a count that opens with a silent block.
 
 ### 2. Snare — David calls it, every time
 There is **no default snare placement.** It's pure feel and it sets the whole

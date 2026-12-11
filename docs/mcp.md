@@ -45,15 +45,16 @@ Tools, grouped:
 | Group | Tools |
 | --- | --- |
 | Discovery | `get_context`, `scan_fx`, `get_fx_parameters`, `get_track_routing` |
-| Project | transport, tracks, markers and regions, MIDI insertion |
+| Project | transport and the tempo map, tracks, markers and regions, MIDI insertion |
 | FX | FX chains, `set_fx_param` (formatted values like `"-16.00 dB"` work), `set_fx_file` (load a sample into ReaSamplOmatic5000), `get_fx_param_automation` and automation writes |
 | Batch | `batch` runs several commands in one undo block |
 | Capture | post-FX stem capture |
-| Drums | `profile_track`, `riff_grid`, `insert_groove` |
+| Drums | `profile_track`, `riff_grid`, `count_grid` (a counting like `3+3+5+5` as lane rows; inserts nothing), `insert_groove`, `stamp_phrase` (a counting phrase onto bars of an existing take; previews unless `apply` is true) |
 | Drum transcription | `transcribe_drums`, `get_drum_transcription`, `insert_drum_transcription` (optional [local runtime](transcription.md)) |
 | Parts | `insert_riff` (one guitar or bass part), `cut_band` (the four-track jam, per-leg results), `humanize_take` (dynamics and micro-timing on an existing take, `--follow-lead` included) |
 | Closed loop | `verify_change` (one mutation with measured pre/post proof, see [Verify](verify.md)), `tune_param` (search a parameter until a measured target like "bass LUFS-I down 3 dB" is hit) |
 | Analysis | `analyze_track`, `compare_tracks` (need [Post Mortem](https://github.com/wretcher207/post-mortem)) |
+| Actions and scripts | `list_actions` and `run_action` (REAPER's own action list), `run_script` (Lua with the full API, behind `allow_script_execution`) |
 
 Install Post Mortem for the analysis tools:
 
@@ -80,6 +81,11 @@ Things the tools tell you, so you do not have to guess:
   with `python3 setup/install.py --allow-audio-writes`, then send
   `reload_bridge`. Saving the project and writing REAPER preferences are
   separate gates, so measuring never requires granting those.
+- `run_script` is off until `allow_script_execution` is true
+  (`python3 setup/install.py --allow-script-execution`). That gate has no
+  legacy fallback: a script can do anything the API can, so nothing else
+  opens it. Save and render actions sent through `run_action` obey the same
+  gates as `save_project` and `render`.
 
 ## Stable identities
 

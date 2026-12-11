@@ -22,6 +22,7 @@ Subcommands:
   discover-map  probe a drum track's MIDI note names and propose a kit map
   add-map    save a drum-kit map to the user overlay (JSON or inline roles)
   remove-map remove a user-overlay drum-kit map
+  instrument named instrument library: list, save a track's sound, load it
 
 Run `python3 reaperd.py <subcommand> -h` for per-subcommand options.
 """
@@ -1196,13 +1197,14 @@ def render_groove(br, *, dsl_path=None, dsl_text=None, track=None, kit_map=None,
 
 def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
                  bars_file=None, low_string=None, position=None, replace=False,
-                 sender=None, tag=None):
+                 sender=None, tag=None, bass_map=None, guitar_root=None):
     """Render one humanized guitar/bass part and insert it. Returns (rc, message).
     Shared by `cmd_shred`, `band`'s three string legs, and the MCP tool."""
     tag = tag or f"shred/{part}"
     shredgen, midi, gen = _shred_gen_argv(
         br, part=part, track=track, seed=seed, map_name=map_name, tempo=tempo,
-        riff=riff, bars_file=bars_file, low_string=low_string)
+        riff=riff, bars_file=bars_file, low_string=low_string, bass_map=bass_map,
+        guitar_root=guitar_root)
     if not os.path.isfile(shredgen):
         return 1, f"[{tag}] ERROR: guitar engine not found at {shredgen}"
     if bars_file and not os.path.isfile(bars_file):
@@ -1214,7 +1216,7 @@ def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
 def render_band(br, *, guitar_l, guitar_r, bass, drums, riff=None, bars_file=None,
                 dsl=None, map_name="argent_e", drum_map="RS Monarch",
                 seeds=(101, 202, 303), low_string=None, position=0.0, tempo=None,
-                replace=True, sender=None):
+                replace=True, sender=None, bass_map=None):
     """Lay down (or re-cut) the whole four-track jam.
 
     Returns (rc_total, [(rc, message), ...]) — one entry per leg, in cut order,
@@ -1240,11 +1242,16 @@ def render_band(br, *, guitar_l, guitar_r, bass, drums, riff=None, bars_file=Non
     for part, track, seed in (("guitar", guitar_l, seeds[0]),
                               ("guitar", guitar_r, seeds[1]),
                               ("bass", bass, seeds[2])):
+        # --low-string on a guitar leg is that guitar's MIDI root. On the bass
+        # leg the same number is the guitar root to derive from, not the bass
+        # MIDI note. An absolute bass MIDI still goes through shred --low-string.
         rc, msg = render_shred(br, part=part, track=track, seed=seed,
                                map_name=map_name, tempo=tempo, riff=riff,
-                               bars_file=bars_file, low_string=low_string,
+                               bars_file=bars_file,
+                               low_string=None if part == "bass" else low_string,
+                               guitar_root=low_string if part == "bass" else None,
                                position=position, replace=replace, sender=sender,
-                               tag=f"band/{track}")
+                               tag=f"band/{track}", bass_map=bass_map)
         results.append((rc, msg))
         rc_total |= rc
     rc, msg = render_groove(br, dsl_path=dsl, track=drums, kit_map=drum_map,
@@ -1301,7 +1308,7 @@ def cmd_jam(args):
 
 
 def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
-                    low_string):
+                    low_string, bass_map=None, guitar_root=None):
     """Build the (shredgen_path, midi_path, argv) for one guitar/bass render.
     Shared by `shred` (one part) and `band` (all four)."""
     shredgen = os.path.join(br, "skills", "guitar-apparatus", "shredgen.py")
@@ -1311,6 +1318,10 @@ def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
     gen += ["--bars-file", bars_file] if bars_file else ["--riff", riff]
     if low_string is not None:
         gen += ["--low-string", str(low_string)]
+    if guitar_root is not None:
+        gen += ["--guitar-root", str(guitar_root)]
+    if bass_map:
+        gen += ["--bass-map", bass_map]
     return shredgen, midi, gen
 
 
@@ -1329,7 +1340,8 @@ def cmd_shred(args):
                            map_name=args.map, tempo=args.tempo, riff=args.riff,
                            bars_file=args.bars_file, low_string=args.low_string,
                            position=args.position,
-                           replace=getattr(args, "replace", False))
+                           replace=getattr(args, "replace", False),
+                           bass_map=getattr(args, "bass_map", None))
     print(msg, file=(sys.stderr if rc else sys.stdout))
     return rc
 
@@ -1349,13 +1361,41 @@ def cmd_band(args):
         drums=args.drums, riff=args.riff, bars_file=args.bars_file, dsl=args.dsl,
         map_name=args.map, drum_map=args.drum_map, seeds=seeds,
         low_string=args.low_string, position=args.position, tempo=args.tempo,
-        replace=not args.no_replace)
+        replace=not args.no_replace, bass_map=getattr(args, "bass_map", None))
     for rc, msg in results:
         # A leg that failed says so on stderr; the ones that landed stay on
         # stdout, so a half-cut jam is still readable in a pipe.
         print(msg, file=(sys.stderr if rc else sys.stdout))
     print("[band] done." if not rc_total else "[band] finished with errors.")
     return rc_total
+
+
+def cmd_count(args):
+    """Turn a counting like 3+3+5+5 (or a .phrase.json from the web app) into
+    DSL lane rows. Prints only: nothing is sent to REAPER."""
+    skill_dir = os.path.join(args.bridge_root, "skills", "drum-apparatus")
+    if not os.path.isdir(skill_dir):
+        print(f"[count] ERROR: drum skill not found at {skill_dir}", file=sys.stderr)
+        return 1
+    cmd = [sys.executable, "-m", "drumgen.counting"]
+    if args.phrase:
+        cmd.append(args.phrase)
+    if args.file:
+        cmd += ["--file", os.path.abspath(args.file)]
+    if args.bars is not None:
+        cmd += ["--bars", str(args.bars)]
+    cmd += ["--steps-per-bar", str(args.steps_per_bar), "--reset", str(args.reset)]
+    for part in args.part or []:
+        cmd += ["--part", part]
+    r = subprocess.run(cmd, cwd=skill_dir, capture_output=True, text=True, timeout=60)
+    if r.stdout:
+        print(r.stdout.rstrip())
+    if r.returncode != 0:
+        print(r.stderr.rstrip() or "[count] failed", file=sys.stderr)
+        return 1
+    print("\n[count] Paste the rows into a DSL section, then: "
+          "reaperd.py groove <dsl> --track <name>")
+    return 0
 
 
 def cmd_riff(args):
@@ -1486,7 +1526,7 @@ def humanize_take(br, *, track, item_index=None, amount=25, map_name=None,
                              timeout_ms=timeout_ms, resolve=False, repair=False)
     _skill_path(br)
     try:
-        from drumgen.humanize import plan_humanize  # noqa: E402
+        from drumgen.humanize import plan_humanize, match_map  # noqa: E402
         from drumgen.catalog import load_maps       # noqa: E402
         from drumgen import learn as drumlearn      # noqa: E402
         from drumgen import goldenrule              # noqa: E402
@@ -1519,6 +1559,14 @@ def humanize_take(br, *, track, item_index=None, amount=25, map_name=None,
             return 1, [f"[humanize] unknown map {map_name!r}; "
                        f"try: {', '.join(sorted(maps))}"], None
         kit_map = maps[map_name]
+    else:
+        # No map named: if the take's own note names are a known kit, use that
+        # kit's velocity rules instead of the generic ones.
+        maps = load_maps()
+        map_name = match_map(note_names, maps)
+        if map_name:
+            kit_map = maps[map_name]
+            lines.append(f"[humanize] kit recognised from its note names: {map_name}")
 
     if follow_lead:
         # Follow David's lead: the hand he already put on this take is the spec,
@@ -1589,6 +1637,159 @@ def humanize_take(br, *, track, item_index=None, amount=25, map_name=None,
     lines.append("[humanize] done. Ctrl+S in REAPER to save; one Ctrl+Z reverts "
                  "the pass.")
     return _exit_for(wres), lines, s
+
+
+def stamp_take(br, *, track, mode, start_bar, bars, phrase=None, file=None,
+               reset="loop", parts=None, lanes=None, item_index=None,
+               map_name=None, seed=20260827, apply=False, sender=None):
+    """Write a counting phrase onto a bar range of a drum take that exists.
+
+    Reads the take and the bar grid, plans with drumgen.stamp (pure), prints the
+    before/after grid, and only with apply=True sends the one stamp_notes write.
+    Returns (rc, [lines], plan_summary_or_None). Shared by the CLI and the MCP
+    tool so the two cannot drift.
+    """
+    if sender is None:
+        def sender(cmd_type, payload, timeout_ms):
+            return send_type(cmd_type, payload, bridge_root=br,
+                             timeout_ms=timeout_ms, resolve=False, repair=False)
+    _skill_path(br)
+    try:
+        from drumgen import counting, stamp as drumstamp   # noqa: E402
+        from drumgen.catalog import load_maps              # noqa: E402
+        from drumgen.humanize import match_map             # noqa: E402
+    except Exception as e:
+        return 1, [f"error: could not load the stamp engine: {e}"], None
+    if bool(phrase) == bool(file):
+        return 1, ["[stamp] give a phrase (like 3+3+5+5) or a phrase file, one "
+                   "of the two."], None
+    if mode not in drumstamp.MODES:
+        return 1, ["[stamp] pick a mode: replace, merge or gate. There is no "
+                   "default."], None
+    if start_bar is None or start_bar < 1 or bars is None or bars < 1:
+        return 1, ["[stamp] start_bar (1-based) and bars must be at least 1."], None
+    kit_map = None
+    if map_name:
+        maps = load_maps()
+        if map_name not in maps:
+            return 1, [f"[stamp] unknown map {map_name!r}; "
+                       f"try: {', '.join(sorted(maps))}"], None
+        kit_map = maps[map_name]
+
+    read_payload = {"target_track_name": track, "include_bars": False,
+                    "include_note_names": True, "max_notes": 100000,
+                    "bar_grid": {"start_bar": start_bar, "bars": bars}}
+    if item_index is not None:
+        read_payload["item_index"] = item_index
+    res = sender("get_midi_notes", read_payload, 20000)
+    if not res.get("ok"):
+        return 1, [f"[stamp] read FAILED: {res.get('error')}"], None
+    data = res.get("data", {})
+    notes = data.get("notes", [])
+    grid = data.get("bar_grid")
+    if not grid:
+        return 1, ["[stamp] the bridge returned no bar grid. Reload the bridge "
+                   "in REAPER (it is older than this command) and try again."], None
+    if data.get("truncated"):
+        return 1, [f"[stamp] refusing: take has {data.get('note_count')} notes, "
+                   "more than the read cap."], None
+    item = data.get("item", {})
+    if grid[0]["ppq"] < item.get("start_ppq", 0) or grid[-1]["end_ppq"] > item.get(
+            "end_ppq", grid[-1]["end_ppq"]):
+        return 1, [f"[stamp] bars {start_bar}-{start_bar + bars - 1} reach outside "
+                   "the drum item. Nothing was changed."], None
+    ppq = data.get("ppq_per_quarter", 960)
+    recognised = None
+    if not map_name:
+        # No map named: if the take's own note names are a known kit, use that
+        # kit's velocity rules instead of the generic ones.
+        maps = load_maps()
+        recognised = match_map(data.get("note_names") or {}, maps)
+        if recognised:
+            map_name, kit_map = recognised, maps[recognised]
+    try:
+        steps = drumstamp.check_grid(grid)
+        if file:
+            got = counting.from_phrase_file(file, bars=bars)
+            if got["steps_per_bar"] != steps:
+                raise drumstamp.StampError(
+                    f"the phrase file is {got['steps_per_bar']} steps to the bar "
+                    f"but these bars are {steps}")
+            all_lanes = got["lanes"]
+        else:
+            all_lanes = counting.expand(phrase, bars, steps, reset, parts)
+        if lanes:
+            missing = [l for l in lanes if l not in all_lanes]
+            if missing:
+                raise drumstamp.StampError(
+                    f"the phrase has no '{missing[0]}' lane (it has "
+                    f"{', '.join(all_lanes)})")
+            all_lanes = {l: all_lanes[l] for l in lanes}
+        plan = drumstamp.plan_stamp(
+            notes, ppq, grid, all_lanes, mode, kit_map=kit_map,
+            note_names=data.get("note_names") or {}, map_name=map_name, seed=seed)
+    except ValueError as e:
+        return 1, [f"[stamp] {e}"], None
+
+    lines = [f"[stamp] {mode} on '{track}', bars {start_bar}-{start_bar + bars - 1} "
+             f"({steps} steps to the bar)"]
+    if recognised:
+        lines.append(f"[stamp] kit recognised from its note names: {recognised}")
+    lines += drumstamp.format_plan(plan, grid)
+    summary = {"mode": mode, "counts": plan["counts"], "before": plan["before"],
+               "after": plan["after"], "delete": len(plan["delete"]),
+               "insert": len(plan["insert"]),
+               "golden_rule_violations": len(plan["violations"]), "applied": False}
+    if plan["violations"]:
+        lines.append(f"[stamp] golden rule: {len(plan['violations'])} repeat(s) next "
+                     "to a written note could not be separated; give those a listen.")
+    if not plan["delete"] and not plan["insert"]:
+        lines.append("[stamp] nothing to change: the take already matches.")
+        return 0, lines, summary
+    if not apply:
+        lines.append("[stamp] preview only: nothing was written. Run it again "
+                     "with apply to write it.")
+        return 0, lines, summary
+
+    write_payload = {"target_track_name": track, "note_count": data.get("note_count"),
+                     "delete": plan["delete"], "insert": plan["insert"]}
+    if item_index is not None:
+        write_payload["item_index"] = item_index
+    wres = sender("stamp_notes", write_payload, 30000)
+    if not wres.get("ok"):
+        return 1, lines + [f"[stamp] write FAILED: {wres.get('error')}"], summary
+    wd = wres.get("data", {})
+    summary["applied"] = True
+    lines.append(f"[stamp] written: {wd.get('deleted')} removed, {wd.get('inserted')} "
+                 f"added, read back and confirmed. One Ctrl+Z reverts it. The "
+                 "project was not saved.")
+    return 0, lines, summary
+
+
+def cmd_stamp(args):
+    skill = _skill_path(args.bridge_root)
+    try:
+        from drumgen import counting
+        parts = counting.parse_part_args(args.part)
+    except ValueError as e:
+        print(f"[stamp] {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"error: could not load the stamp engine at {skill}: {e}", file=sys.stderr)
+        return 1
+    reset = args.reset if args.reset == "loop" else int(args.reset)
+    rc, lines, _ = stamp_take(
+        args.bridge_root, track=args.track, mode=args.mode,
+        start_bar=args.start_bar, bars=args.bars, phrase=args.phrase,
+        file=args.file, reset=reset, parts=parts,
+        lanes=[l.strip() for l in args.lanes.split(",")] if args.lanes else None,
+        item_index=args.item_index, map_name=args.map, seed=args.seed,
+        apply=args.apply)
+    for line in lines[:-1]:
+        print(line)
+    if lines:
+        print(lines[-1], file=(sys.stderr if rc else sys.stdout))
+    return rc
 
 
 def cmd_humanize(args):
@@ -1771,6 +1972,85 @@ def cmd_remove_map(args):
     return 0
 
 
+def _parse_maps(pairs):
+    """['guitar=argent_e', ...] -> {'guitar': 'argent_e'}"""
+    out = {}
+    for pair in pairs or []:
+        kind, sep, name = pair.partition("=")
+        if not sep or not name:
+            raise ValueError(f"--map wants kind=name, got {pair!r}")
+        out[kind.strip()] = name.strip()
+    return out or None
+
+
+def cmd_instrument(args):
+    import instruments as inst
+    br = args.bridge_root
+    try:
+        if args.action == "list":
+            rows = inst.find(inst.load_library(br), role=args.role, tag=args.tag)
+            if args.json:
+                print(json.dumps(rows, indent=1))
+            else:
+                for e in rows:
+                    print(inst.describe(e))
+                if not rows:
+                    print("(no instruments match)")
+            return 0
+        if args.action == "show":
+            lib = inst.load_library(br)
+            if args.name not in lib:
+                raise inst.InstrumentError(f"no instrument named {args.name!r}")
+            print(json.dumps(lib[args.name], indent=1))
+            return 0
+        if args.action == "remove":
+            inst.remove(br, args.name)
+            print(f"[instrument] removed {args.name!r} from your library "
+                  f"(the chain file in REAPER's FXChains folder is kept)")
+            return 0
+        if not status_ok(br, quiet=True):
+            print("error: REAPER bridge is not connected (reaperd.py status)", file=sys.stderr)
+            return 1
+        sender = _bridge_sender(br)
+        if args.action == "save":
+            rng = None
+            if args.range:
+                lo, _, hi = args.range.partition("-")
+                rng = [int(lo), int(hi)]
+            entry, _data = inst.save_from_track(
+                br, sender, args.name, args.track, args.role, library=args.library,
+                maps=_parse_maps(args.map), range_=rng, tags=args.tag or None,
+                notes=args.notes, overwrite=args.overwrite)
+            print(f"[instrument] saved {args.name!r}: {inst.describe(dict(entry, name=args.name))}")
+            return 0
+        if args.action == "save-rig":
+            entry, names = inst.save_rig(
+                br, sender, args.name, args.track, args.role, library=args.library,
+                maps=_parse_maps(args.map), tags=args.tag or None, notes=args.notes,
+                overwrite=args.overwrite)
+            print(f"[instrument] saved rig {args.name!r} ({len(names)} tracks): "
+                  f"{', '.join(names)}")
+            return 0
+        if args.action == "load" and inst.load_library(br).get(args.name, {}).get("rig"):
+            entry, added, _play = inst.load_rig(br, sender, args.name)
+            print(f"[instrument] loaded rig {args.name!r}: {len(added)} tracks added, "
+                  f"MIDI goes to {entry.get('play_track')!r}")
+            return 0
+        if args.action == "load":
+            if not args.track:
+                print("error: a chain instrument needs --track", file=sys.stderr)
+                return 1
+            entry, data = inst.load_onto_track(br, sender, args.name, args.track,
+                                               allow_existing_fx=args.append)
+            print(f"[instrument] loaded {args.name!r} onto {args.track!r}: "
+                  f"{', '.join(data.get('fx') or []) or 'chain spliced'}")
+            return 0
+    except (inst.InstrumentError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 1
+
+
 # ---------------------------------------------------------------------------
 # argparse
 # ---------------------------------------------------------------------------
@@ -1893,6 +2173,9 @@ def build_parser():
     s.add_argument("--dsl", default=None,
                    help="drum DSL (default: bundled examples/jam-e.dsl)")
     s.add_argument("--map", default="argent_e", help="guitar tuning map")
+    s.add_argument("--bass-map", default=None,
+                   help="bass map (default: the guitar map's pair). "
+                        "umansky_b locks the sounded octave; nolly_e is the default")
     s.add_argument("--drum-map", default="RS Monarch", help="drum-kit map")
     s.add_argument("--seeds", default="101,202,303",
                    help="comma seeds for guitar-l, guitar-r, bass")
@@ -1914,6 +2197,8 @@ def build_parser():
     s.add_argument("--bars-file", default=None,
                    help="custom riff: text file, one 16-char bar per line")
     s.add_argument("--map", default="argent_e", help="tuning map (guitar part)")
+    s.add_argument("--bass-map", default=None,
+                   help="bass map when --part bass (default: the guitar map's pair)")
     s.add_argument("--seed", type=int, default=0x5152, help="RNG seed")
     s.add_argument("--low-string", type=int, default=None,
                    help="override the map's low-string MIDI note (probe result)")
@@ -1923,6 +2208,19 @@ def build_parser():
     s.add_argument("--replace", action="store_true",
                    help="clear the track from --position before inserting")
     s.set_defaults(func=cmd_shred)
+
+    s = sub.add_parser("count",
+                       help="turn a counting like 3+3+5+5 into DSL lane rows")
+    s.add_argument("phrase", nargs="?", help='short form, e.g. "3+3+5+5"')
+    s.add_argument("--file", help="a .phrase.json exported from the Drum Apparatus web app")
+    s.add_argument("--bars", type=int, help="bars to fill (default 1, or the file's own)")
+    s.add_argument("--steps-per-bar", type=int, default=16,
+                   help="16 for 4/4, 12 for 3/4, 14 for 7/8, 20 for 5/4 (default 16)")
+    s.add_argument("--reset", default="loop",
+                   help="start the phrase over every N bars, or 'loop' (default)")
+    s.add_argument("--part", action="append", metavar="BLOCK.lane=cells",
+                   help="give a block its own cells on a lane, e.g. A.kick=x.x; repeatable")
+    s.set_defaults(func=cmd_count)
 
     s = sub.add_parser("riff",
                        help="read a guitar stem's transients into a proposed kick grid")
@@ -1949,6 +2247,32 @@ def build_parser():
     s.add_argument("--json", action="store_true",
                    help="emit the raw profile JSON instead of the table")
     s.set_defaults(func=cmd_profile)
+
+    s = sub.add_parser("stamp",
+                       help="write a counting phrase onto bars of an existing drum take")
+    s.add_argument("--track", required=True, help="drum track name")
+    s.add_argument("--phrase", help='short form, e.g. "3+3+5+5"')
+    s.add_argument("--file", help="a .phrase.json from the Drum Apparatus web app")
+    s.add_argument("--start-bar", type=int, required=True,
+                   help="first bar to stamp, 1-based as REAPER shows it")
+    s.add_argument("--bars", type=int, required=True, help="how many bars")
+    s.add_argument("--mode", required=True, choices=["replace", "merge", "gate"],
+                   help="replace the lane's notes with the phrase, merge the "
+                        "phrase in, or gate: keep only notes on the phrase")
+    s.add_argument("--reset", default="loop",
+                   help="start the phrase over every N bars, or 'loop' (default)")
+    s.add_argument("--part", action="append", metavar="BLOCK.lane=cells",
+                   help="give a block its own cells on a lane; repeatable")
+    s.add_argument("--lanes", help="comma list of the phrase's lanes to stamp "
+                                   "(default: all it has)")
+    s.add_argument("--item-index", type=int, default=None,
+                   help="which item on the track (default: the only item)")
+    s.add_argument("--map", default=None,
+                   help="drum-kit map (default: the take's own MIDI note names)")
+    s.add_argument("--seed", type=int, default=20260827, help="RNG seed (reproducible)")
+    s.add_argument("--apply", action="store_true",
+                   help="write it. Without this it only previews")
+    s.set_defaults(func=cmd_stamp)
 
     s = sub.add_parser("humanize",
                        help="add dynamics + micro-timing to an existing drum take")
@@ -1999,6 +2323,42 @@ def build_parser():
     s = sub.add_parser("remove-map", help="remove a user-overlay drum-kit map")
     s.add_argument("name", help="map name to remove")
     s.set_defaults(func=cmd_remove_map)
+
+    s = sub.add_parser("instrument", help="named instrument library (list/show/save/load/remove)")
+    isub = s.add_subparsers(dest="action", required=True)
+    i = isub.add_parser("list", help="list instruments")
+    i.add_argument("--role")
+    i.add_argument("--tag")
+    i.add_argument("--json", action="store_true")
+    i = isub.add_parser("show", help="print one instrument entry")
+    i.add_argument("name")
+    i = isub.add_parser("save", help="save a track's FX chain as a named instrument")
+    i.add_argument("name", help="lowercase name, e.g. dark-pad")
+    i.add_argument("--track", required=True, help="track that has the sound loaded")
+    i.add_argument("--role", required=True, help="guitar bass drums synth keys orchestral vocal other")
+    i.add_argument("--library", help="what the sound is, e.g. 'Serum 2: PD - Dark Matter'")
+    i.add_argument("--map", action="append", help="note map, kind=name (guitar/bass/drums)")
+    i.add_argument("--range", help="playable MIDI notes, low-high, e.g. 36-96")
+    i.add_argument("--tag", action="append", help="repeatable, e.g. --tag pad --tag dark")
+    i.add_argument("--notes")
+    i.add_argument("--overwrite", action="store_true", help="replace an existing saved chain")
+    i = isub.add_parser("save-rig", help="save an instrument track plus every track it "
+                        "feeds (multi-out kits) as a named rig")
+    i.add_argument("name")
+    i.add_argument("--track", required=True, help="the instrument track that receives MIDI")
+    i.add_argument("--role", required=True)
+    i.add_argument("--library")
+    i.add_argument("--map", action="append", help="note map, kind=name")
+    i.add_argument("--tag", action="append")
+    i.add_argument("--notes")
+    i.add_argument("--overwrite", action="store_true")
+    i = isub.add_parser("load", help="load a named instrument (a rig adds its own tracks)")
+    i.add_argument("name")
+    i.add_argument("--track", help="destination track for a chain instrument")
+    i.add_argument("--append", action="store_true", help="allow a track that already has FX")
+    i = isub.add_parser("remove", help="remove an instrument from your library")
+    i.add_argument("name")
+    s.set_defaults(func=cmd_instrument)
 
     s = sub.add_parser("recipe", help="capture, compare or rebuild a mix setup")
     s.add_argument("action", choices=("capture", "diff", "rebuild"))

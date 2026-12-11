@@ -46,7 +46,29 @@ BRIDGE_ROOT = os.path.abspath(os.path.expanduser(
     os.environ.get("REAPER_DAEMON_ROOT") or SERVER_DIR
 ))
 
-SERVER_INFO = {"name": "reaper-daemon", "version": "1.0.0"}
+
+
+def _server_version():
+    """The released version, read from server.json next to this file so the
+    MCP handshake and the registry manifest can never disagree."""
+    try:
+        with open(os.path.join(SERVER_DIR, "server.json"), encoding="utf-8") as f:
+            return str(json.load(f).get("version") or "unknown")
+    except (OSError, ValueError):
+        return "unknown"
+
+
+SERVER_INFO = {"name": "reaper-daemon", "version": _server_version()}
+SERVER_INSTRUCTIONS = (
+    "HARD RULE: Composing is MANDATORY-workflow: any agent writing song parts through the daemon must follow skills/composing-workflow/SKILL.md and docs/composing-workflow.md, read composer.history.recent() (last ~10 songs only, never the full file) before planning and pick a clearly different key/tempo/feel/riff concept unless the user asks for similarity, and append one history entry after the song is verified. "
+    "Before composing or writing song parts with sampled instruments, read "
+    "skills/composing-workflow/SKILL.md and docs/composing-workflow.md in the "
+    "Reaper Daemon folder: measure each patch's sounding pitch, give every guitar/"
+    "bass note an articulation and a held length (short notes sound stabby), vary "
+    "cymbals per phrase, obey the drum velocity golden rule, and insert one section "
+    "at a time with a get_midi_notes read-back. Don't save the project or change "
+    "plugin settings without approval."
+)
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 DEFAULT_PROTOCOL = "2025-06-18"
 
@@ -57,6 +79,42 @@ _POSTMORTEM_MCP_RECEIPT = None
 
 def _log(msg):
     print(f"[reaper-mcp] {msg}", file=sys.stderr, flush=True)
+
+
+# Session recording: while logs/sessions/ACTIVE names a run, every request and
+# its reply is appended to logs/sessions/<run>.jsonl (tools/session.py).
+SESSION_DIR = os.path.join(BRIDGE_ROOT, "logs", "sessions")
+SESSION_TEXT_LIMIT = 4000
+
+
+def _session_log(msg, response, started, finished):
+    try:
+        with open(os.path.join(SESSION_DIR, "ACTIVE"), encoding="utf-8") as f:
+            run = f.read().strip()
+    except OSError:
+        return
+    if not run or "id" not in msg:
+        return
+    params = msg.get("params") or {}
+    result = (response or {}).get("result") or {}
+    text = "\n".join(c.get("text", "") for c in result.get("content") or []
+                     if isinstance(c, dict))
+    rec = {"t": started, "ms": round((finished - started) * 1000, 1),
+           "method": msg.get("method"), "pid": os.getpid()}
+    if msg.get("method") == "initialize":
+        rec["client"] = params.get("clientInfo")
+    if msg.get("method") == "tools/call":
+        rec["tool"] = params.get("name")
+        rec["args"] = params.get("arguments") or {}
+        rec["is_error"] = bool(result.get("isError")) or "error" in (response or {})
+        rec["text"] = text[:SESSION_TEXT_LIMIT]
+        if "error" in (response or {}):
+            rec["text"] = json.dumps(response["error"])[:SESSION_TEXT_LIMIT]
+    try:
+        with open(os.path.join(SESSION_DIR, run + ".jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, default=str) + "\n")
+    except OSError as e:
+        _log(f"session log failed: {e!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -302,6 +360,8 @@ def tool_get_status(args):
                                ("project_save", "allow_project_save"),
                                ("preference_writes", "allow_preference_writes"))
         }
+        # The script gate is strict: only its own key opens it (run_script).
+        info["gates"]["script_execution"] = cfg.get("allow_script_execution") is True
     except (OSError, ValueError):
         info["allow_risk_level_3"] = None
         info["gates"] = None
@@ -369,6 +429,12 @@ def tool_transport(args):
         }))
     if action == "set_tempo":
         return _reply_result(_send("set_tempo", {"bpm": args.get("bpm")}))
+    if action == "get_tempo_markers":
+        return _reply_result(_send("get_tempo_markers", {}))
+    if action in ("set_tempo_marker", "delete_tempo_marker"):
+        return _forward(action, args,
+                        ("position", "index", "bpm", "numerator", "denominator", "linear"),
+                        dry_run=True)
     return _text(f"unknown transport action: {action!r}", is_error=True)
 
 
@@ -528,6 +594,34 @@ def tool_raw_command(args):
         dry_run=bool(args.get("dry_run"))))
 
 
+def tool_list_actions(args):
+    return _forward("list_actions", args, ("query", "section", "limit", "offset"),
+                    timeout_ms=30000)
+
+
+def tool_run_action(args):
+    if args.get("command_id") is None and not args.get("named_id"):
+        return _text("run_action needs command_id or named_id", is_error=True)
+    return _forward("run_action", args, ("command_id", "named_id", "section"),
+                    timeout_ms=60000, dry_run=True)
+
+
+def tool_run_script(args):
+    if not args.get("code") and not args.get("path"):
+        return _text("run_script needs code or path", is_error=True)
+    try:
+        timeout_s = float(args.get("timeout_seconds") or 30)
+    except (TypeError, ValueError):
+        return _text(f"timeout_seconds must be a number, got {args.get('timeout_seconds')!r}",
+                     is_error=True)
+    timeout_s = max(0.1, min(600.0, timeout_s))
+    # The bridge stops the script at timeout_seconds; the reply wait outlives
+    # that by a margin so a timeout comes back as the bridge's own error.
+    return _forward("run_script", args, ("code", "path", "args"),
+                    timeout_ms=int(timeout_s * 1000) + 10000, dry_run=True,
+                    extra={"timeout_seconds": timeout_s})
+
+
 # --- Drum workflow (profile / riff / groove) ---------------------------------
 #
 # These three shell out to `sys.executable`, the same way reaperd.py runs the
@@ -677,6 +771,38 @@ def tool_riff_grid(args):
     return _saved_project_result("riff", project, track, proc)
 
 
+def tool_count_grid(args):
+    phrase, path = args.get("phrase"), args.get("file")
+    if bool(phrase) == bool(path):
+        return _error_result(
+            "COUNT_ARGS", "count_grid needs ONE source: phrase (a short form "
+            "like 3+3+5+5) or file (a .phrase.json from the web app)")
+    argv = ["-m", "drumgen.counting"]
+    argv += [str(phrase)] if phrase else ["--file", os.path.abspath(str(path))]
+    if args.get("bars") is not None:
+        argv += ["--bars", str(args["bars"])]
+    if args.get("steps_per_bar") is not None:
+        argv += ["--steps-per-bar", str(args["steps_per_bar"])]
+    if args.get("reset") is not None:
+        argv += ["--reset", str(args["reset"])]
+    parts = args.get("parts") or {}
+    if not isinstance(parts, dict):
+        return _error_result("COUNT_ARGS", "parts must be an object like "
+                             '{"A": {"kick": "x.x"}}')
+    for label, lanes in parts.items():
+        if not isinstance(lanes, dict):
+            return _error_result("COUNT_ARGS", f"parts.{label} must be an object "
+                                 "of lane: cells")
+        for lane, cells in lanes.items():
+            argv += ["--part", f"{label}.{lane}={cells}"]
+    proc, err = _run_drum_module("count", argv, 60)
+    if err:
+        return err
+    return _text(json.dumps({
+        "ok": True, "analysis": "count", "reads_live_reaper_state": False,
+        "inserted": False, "rows": (proc.stdout or "").rstrip()}, indent=1))
+
+
 def _render_sender(dry_run=False):
     """The `sender` seam reaperd's render/humanize path takes, wired to this
     server's own envelope so `dry_run` still works. Signature is fixed by
@@ -765,6 +891,7 @@ def tool_insert_riff(args):
             seed=args.get("seed", 0x5152), map_name=args.get("map", "argent_e"),
             tempo=args.get("tempo"), riff=args.get("riff", "demo"),
             bars_file=bars_file, low_string=args.get("low_string"),
+            bass_map=args.get("bass_map"),
             position=_position_seconds(args), replace=bool(args.get("replace")),
             sender=_render_sender(bool(args.get("dry_run"))))
     finally:
@@ -803,7 +930,7 @@ def tool_cut_band(args):
         riff=args.get("riff", "demo"), bars_file=bars_file, dsl=dsl,
         map_name=args.get("map", "argent_e"),
         drum_map=args.get("drum_map", "RS Monarch"), seeds=seeds,
-        low_string=args.get("low_string"),
+        low_string=args.get("low_string"), bass_map=args.get("bass_map"),
         position=_position_seconds(args, default=0.0), tempo=args.get("tempo"),
         replace=args.get("replace", True),
         sender=_render_sender(bool(args.get("dry_run"))))
@@ -837,6 +964,39 @@ def tool_humanize_take(args):
         dry_run=bool(args.get("dry_run")), sender=_render_sender(False))
     body = {"ok": rc == 0, "report": "\n".join(lines),
             "dry_run": bool(args.get("dry_run"))}
+    if summary is not None:
+        body["summary"] = summary
+    return _text(json.dumps(body, indent=1), is_error=(rc != 0))
+
+
+def tool_stamp_phrase(args):
+    """A counting phrase onto a bar range of a drum take that already exists."""
+    track = args.get("track")
+    if not track or not isinstance(track, str):
+        return _text("stamp_phrase needs a 'track' name", is_error=True)
+    parts = args.get("parts")
+    if parts is not None and not (isinstance(parts, dict) and all(
+            isinstance(v, dict) for v in parts.values())):
+        return _text('stamp_phrase: parts must look like {"A": {"kick": "x.x"}}',
+                     is_error=True)
+    lanes = args.get("lanes")
+    if lanes is not None and not isinstance(lanes, list):
+        return _text("stamp_phrase: lanes must be a list of lane names", is_error=True)
+    if not reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True):
+        return _error_result(
+            "REAPER_DOWN",
+            "no fresh bridge heartbeat: REAPER is not running or the bridge "
+            "never loaded. The take was not read and nothing was written.")
+    rc, lines, summary = reaperd.stamp_take(
+        BRIDGE_ROOT, track=track, mode=args.get("mode"),
+        start_bar=args.get("start_bar"), bars=args.get("bars"),
+        phrase=args.get("phrase"), file=args.get("file"),
+        reset=args.get("reset", "loop"), parts=parts, lanes=lanes,
+        item_index=args.get("item_index"), map_name=args.get("map"),
+        seed=args.get("seed", 20260827), apply=args.get("apply") is True,
+        sender=_render_sender(False))
+    body = {"ok": rc == 0, "report": "\n".join(lines),
+            "applied": bool(summary and summary.get("applied"))}
     if summary is not None:
         body["summary"] = summary
     return _text(json.dumps(body, indent=1), is_error=(rc != 0))
@@ -1359,18 +1519,28 @@ TOOLS = [
     {
         "name": "transport",
         "description": ("Transport and project timing: play, stop, pause, record, "
-                        "set_cursor, set_time_selection, set_tempo. Mutations run "
-                        "in an undo block (Ctrl/Cmd+Z reverts)."),
+                        "set_cursor, set_time_selection, set_tempo (the project's "
+                        "base tempo), plus the tempo map: get_tempo_markers, "
+                        "set_tempo_marker (a tempo and/or time-signature change at "
+                        "a position; a time-signature change needs a bar position; "
+                        "index edits an existing marker) and delete_tempo_marker. "
+                        "Mutations run in an undo block (Ctrl/Cmd+Z reverts)."),
         "inputSchema": _schema({
             "action": {"type": "string",
                        "enum": ["play", "stop", "pause", "record", "set_cursor",
-                                "set_time_selection", "set_tempo"]},
+                                "set_time_selection", "set_tempo", "get_tempo_markers",
+                                "set_tempo_marker", "delete_tempo_marker"]},
+            **DRY_RUN_PROP,
             "position": POSITION_PROP,
             "seek_play": {"type": "boolean"},
             "start": POSITION_PROP, "end": POSITION_PROP,
             "length_bars": {"type": "number"},
             "clear": {"type": "boolean", "description": "set_time_selection: clear it."},
             "bpm": {"type": "number"},
+            "numerator": {"type": "integer", "description": "set_tempo_marker: time signature top (with denominator)."},
+            "denominator": {"type": "integer", "description": "set_tempo_marker: 1, 2, 4, 8, 16, 32 or 64."},
+            "linear": {"type": "boolean", "description": "set_tempo_marker: ramp to the next marker."},
+            "index": {"type": "integer", "description": "set/delete_tempo_marker: an existing marker's index from get_tempo_markers."},
         }, required=["action"]),
         "handler": tool_transport,
     },
@@ -1676,7 +1846,11 @@ TOOLS = [
                         "every pick attack into a kick (gallops/triplets). The "
                         "grid is anchored to item time 0, so a stem whose "
                         "downbeat sits a step off reads a 16th early — check the "
-                        "first render. Transcribe the row the user picks into a "
+                        "first render. Under each row is the COUNTING it found "
+                        "(e.g. 3+3+5+5): name it to the user, since a count is "
+                        "quicker to correct than sixteen cells, and use "
+                        "count_grid to lay a corrected count back out. "
+                        "Transcribe the row the user picks into a "
                         "DSL, then insert_groove."),
         "inputSchema": _schema({
             "project": {"type": "string",
@@ -1688,6 +1862,42 @@ TOOLS = [
                           "description": "First bar to read, 0-indexed (default 0)."},
         }, required=["project", "track"]),
         "handler": tool_riff_grid,
+    },
+    {
+        "name": "count_grid",
+        "description": ("Turn a counting like 3+3+5+5 into drum DSL lane rows. "
+                        "Blocks are laid end to end across the bars, so an odd "
+                        "phrase (15 steps against a 16-step bar) runs across the "
+                        "bar line unless reset restarts it. With no parts the only "
+                        "lane is the kick, hitting the first step of every block; "
+                        "parts give a block its own cells per lane. Or pass file: "
+                        "a .phrase.json exported from the Drum Apparatus web app, "
+                        "which carries a whole phrase. PURE: reads nothing from "
+                        "REAPER and inserts nothing. The rows are a proposal the "
+                        "user corrects; paste them into a DSL section and use "
+                        "insert_groove. It never adds a snare unless parts or the "
+                        "file has one. riff_grid reports the counting it finds in "
+                        "a guitar stem, which is the usual way to get the phrase."),
+        "inputSchema": _schema({
+            "phrase": {"type": "string",
+                       "description": "Short form, e.g. \"3+3+5+5\" or \"(3+3+2)x2\". "
+                                      "Blocks are 1 to 32 steps."},
+            "file": {"type": "string",
+                     "description": "Absolute path to a .phrase.json, instead of phrase."},
+            "bars": {"type": "integer",
+                     "description": "Bars to fill (default 1, or the file's own loop)."},
+            "steps_per_bar": {"type": "integer",
+                              "description": "16 for 4/4 (default), 12 for 3/4, "
+                                             "14 for 7/8, 20 for 5/4."},
+            "reset": {"description": "Start the phrase over every N bars, or "
+                                     "\"loop\" (default) to let it run."},
+            "parts": {"type": "object",
+                      "description": "Per block, per lane cells, e.g. "
+                                     "{\"A\": {\"kick\": \"x.x\"}, "
+                                     "\"B\": {\"china\": \"X\"}}. Cells: "
+                                     "x hit, X accent, o ghost, f flam, . rest."},
+        }),
+        "handler": tool_count_grid,
     },
     {
         "name": "insert_groove",
@@ -1758,7 +1968,9 @@ TOOLS = [
             "riff": {"type": "string",
                      "description": "Built-in riff when neither bars source is given: 'demo' or 'probe'."},
             "map": {"type": "string",
-                    "description": "Tuning/keyswitch map: argent_e (default), argent_csharp, nolly_e, nolly_csharp."},
+                    "description": "Guitar tuning map: argent_e (default) or argent_csharp. Keyswitches and pitch offsets come from composer.artic."},
+            "bass_map": {"type": "string",
+                         "description": "Bass map when part is bass. Default is the guitar map's pair (nolly_e). umansky_b matches Argent's sounded pitch in the same octave."},
             "seed": {"type": "integer",
                      "description": "RNG seed. Same riff + same seed = the same performance."},
             "low_string": {"type": "integer",
@@ -1797,6 +2009,8 @@ TOOLS = [
             "dsl_path": {"type": "string",
                          "description": "Absolute path to the drum DSL. Default: the bundled examples/jam-e.dsl."},
             "map": {"type": "string", "description": "Guitar tuning map. Default argent_e."},
+            "bass_map": {"type": "string",
+                         "description": "Bass map. Default is the guitar map's pair (nolly_e). Pass umansky_b to lock the sounded octave."},
             "drum_map": {"type": "string", "description": "Drum-kit map name. Default 'RS Monarch'."},
             "seeds": {"type": "array", "items": {"type": "integer"},
                       "description": "Seeds for [guitar_l, guitar_r, bass]. Default [101, 202, 303]."},
@@ -1843,6 +2057,56 @@ TOOLS = [
                                     "description": "With follow_lead: the last bar the user humanized (1-based). Default: auto-detect the first flat bar."},
         }, ["track"]),
         "handler": tool_humanize_take,
+    },
+    {
+        "name": "stamp_phrase",
+        "description": ("Write a counting phrase (3+3+5+5, or a .phrase.json from "
+                        "the Drum Apparatus web app) onto a bar range of a drum "
+                        "take that is ALREADY on a track. Three modes, no default: "
+                        "replace (remove the lane's notes in range, write the "
+                        "phrase), merge (keep them, add the phrase on empty "
+                        "steps), gate (keep only notes that land on the phrase, "
+                        "add nothing). Each lane touches only its own drum, only "
+                        "inside the range; other drums, CC data and everything "
+                        "outside stay as they are. New notes are humanized by the "
+                        "shared model and separated from their neighbours by the "
+                        "golden rule; notes the user already has are NEVER "
+                        "re-velocitied or moved. WITHOUT apply:true IT ONLY "
+                        "PREVIEWS: it returns each bar before and after and "
+                        "writes nothing. Show the user that preview and get a yes "
+                        "before calling again with apply:true. Use it only when "
+                        "the user asks to stamp a named take and range: once kick "
+                        "and snare are down the backbone is locked, and this is "
+                        "how the USER reopens it. With apply it MUTATES the "
+                        "project (one undo step). It never saves the project."),
+        "inputSchema": _schema({
+            "track": {"type": "string", "description": "Exact name of the drum track."},
+            "mode": {"type": "string", "enum": ["replace", "merge", "gate"],
+                     "description": "Required. Ask the user if they did not say."},
+            "start_bar": {"type": "integer",
+                          "description": "First bar, 1-based as REAPER shows it."},
+            "bars": {"type": "integer", "description": "How many bars."},
+            "phrase": {"type": "string", "description": "Short form, e.g. \"3+3+5+5\"."},
+            "file": {"type": "string",
+                     "description": "Absolute path to a .phrase.json, instead of phrase."},
+            "reset": {"description": "Start the phrase over every N bars, or "
+                                     "\"loop\" (default)."},
+            "parts": {"type": "object",
+                      "description": "Per block, per lane cells, e.g. "
+                                     "{\"A\": {\"kick\": \"x.x\"}, "
+                                     "\"B\": {\"china\": \"X\"}}."},
+            "lanes": {"type": "array", "items": {"type": "string"},
+                      "description": "Which of the phrase's lanes to stamp. "
+                                     "Default: all it has."},
+            "item_index": {"type": "integer",
+                           "description": "Which item on the track. Default: the only item."},
+            "map": {"type": "string",
+                    "description": "Drum-kit map. Default: the take's own MIDI note names."},
+            "seed": {"type": "integer", "description": "RNG seed; a run is reproducible."},
+            "apply": {"type": "boolean",
+                      "description": "true writes it. Omitted or false previews only."},
+        }, ["track", "mode", "start_bar", "bars"]),
+        "handler": tool_stamp_phrase,
     },
     {
         "name": "verify_change",
@@ -1996,6 +2260,59 @@ TOOLS = [
         }, required=["type"]),
         "handler": tool_raw_command,
     },
+    {
+        "name": "list_actions",
+        "description": ("Search REAPER's action list: every word in query must "
+                        "appear in the action name or its _SWS/_RS id. Returns "
+                        "command_id, name, named_id and toggle_state per match, "
+                        "paged by limit/offset. Sections: main (default), main_alt, "
+                        "midi_editor, midi_event_list, midi_inline, media_explorer."),
+        "inputSchema": _schema({
+            "query": {"type": "string"},
+            "section": {"type": "string"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+            "offset": {"type": "integer", "minimum": 0},
+        }),
+        "annotations": {"readOnlyHint": True},
+        "handler": tool_list_actions,
+    },
+    {
+        "name": "run_action",
+        "description": ("Run one REAPER action by command_id (a number from "
+                        "list_actions) or named_id (an _SWS_... / _RS... string), in "
+                        "the main section or a MIDI editor section. Runs in an undo "
+                        "block. Save and render actions obey the same gates as "
+                        "save_project and render; Quit is refused. An action that "
+                        "opens a dialog will block the bridge until it is closed."),
+        "inputSchema": _schema({
+            **DRY_RUN_PROP,
+            "command_id": {"type": "integer"},
+            "named_id": {"type": "string"},
+            "section": {"type": "string"},
+        }),
+        "handler": tool_run_action,
+    },
+    {
+        "name": "run_script",
+        "description": ("Run Lua inside REAPER with the full ReaScript API: pass "
+                        "code (source text) or path (a .lua file; relative paths "
+                        "resolve under the daemon folder, then REAPER's Scripts "
+                        "folder). The script's return value and anything it "
+                        "printed with ShowConsoleMsg come back in the reply; "
+                        "reaper.defer is not available (the script must finish in "
+                        "one pass) and it is stopped after timeout_seconds (default "
+                        "30). Project changes land in one undo block. Off until "
+                        "allow_script_execution is true in bridge_config.json "
+                        "(python3 setup/install.py --allow-script-execution)."),
+        "inputSchema": _schema({
+            **DRY_RUN_PROP,
+            "code": {"type": "string"},
+            "path": {"type": "string"},
+            "args": {"type": "object", "description": "Passed to the chunk as ... and as the global args."},
+            "timeout_seconds": {"type": "number", "minimum": 0.1, "maximum": 600},
+        }),
+        "handler": tool_run_script,
+    },
 ]
 
 # Performance operations share the same bridge handlers as reaperd.py cmd.
@@ -2042,28 +2359,41 @@ for _name, _description, _props, _required, _track, _fx, _mutates in [
      ("Create a new MIDI item on one track from a list of raw events (notes, CC, pitch bend, "
       "program change), with no humanizing. Use this for exact, hand-specified MIDI; use "
       "insert_midi_file when a .mid already exists, insert_groove for humanized drums, "
-      "insert_riff for humanized guitar or bass, cut_band for a whole four-track jam. Event "
-      "times are seconds from the item start. For drums, keep the golden rule yourself: no drum "
-      "hits the same velocity twice in a row. Returns {track_guid, notes, controls, "
-      "start_seconds, length_seconds}. Errors: BAD_PAYLOAD (an event is out of range; nothing "
-      "is written), INSERT_FAILED / VERIFY_FAILED (the new item is deleted again). Undoable."),
-     {"start_seconds": {"type": "number", "minimum": 0,
-                        "description": "Project time in seconds where the new item starts."},
+      "insert_riff for humanized guitar or bass, cut_band for a whole four-track jam. Two "
+      "timing units. Default time_unit \"seconds\": start_seconds + length_seconds, event time "
+      "and duration in seconds from the item start. time_unit \"beats\" (use this to write "
+      "music): start_bar (1-based) or start_beats (project quarter notes), length_beats, and "
+      "event time and duration in quarter notes from the item start, so notes follow the tempo "
+      "map. Mixing units is refused. For drums, keep the golden rule yourself: no drum hits the "
+      "same velocity twice in a row. Returns {track_guid, notes, controls, time_unit, "
+      "start_seconds, length_seconds} plus start_bar/start_beats/length_beats in beats mode. "
+      "Errors: BAD_PAYLOAD (an event or the timing is out of range; nothing is written), "
+      "INSERT_FAILED / VERIFY_FAILED (the new item is deleted again). Undoable."),
+     {"time_unit": {"type": "string", "enum": ["seconds", "beats"],
+                    "description": "Default seconds. beats = quarter notes, tempo-map aware."},
+      "start_seconds": {"type": "number", "minimum": 0,
+                        "description": "seconds mode: project time where the new item starts."},
       "length_seconds": {"type": "number", "minimum": 0.001, "maximum": 86400,
-                         "description": "Item length in seconds; every event must fit inside it."},
+                         "description": "seconds mode: item length; every event must fit inside it."},
+      "start_bar": {"type": "integer", "minimum": 1,
+                    "description": "beats mode: 1-based bar the item starts on (or use start_beats)."},
+      "start_beats": {"type": "number", "minimum": 0,
+                      "description": "beats mode: project quarter-note position the item starts on."},
+      "length_beats": {"type": "number", "exclusiveMinimum": 0,
+                       "description": "beats mode: item length in quarter notes (4 = one 4/4 bar)."},
       "events": {"type": "array", "minItems": 1, "maxItems": 10000,
                  "description": "1..10000 events. Each needs type and time; the other fields depend on type.",
                  "items": {"type": "object", "required": ["type", "time"], "properties": {
                      "type": {"type": "string", "enum": ["note", "cc", "pitch_bend", "program_change"]},
-                     "time": {"type": "number", "minimum": 0, "description": "Seconds from item start."},
+                     "time": {"type": "number", "minimum": 0, "description": "From item start, in the payload's time_unit."},
                      "channel": {"type": "integer", "minimum": 0, "maximum": 15, "description": "0-based MIDI channel, default 0."},
                      "pitch": {"type": "integer", "minimum": 0, "maximum": 127, "description": "note only: MIDI note number (60 = middle C)."},
                      "velocity": {"type": "integer", "minimum": 1, "maximum": 127, "description": "note only."},
-                     "duration": {"type": "number", "description": "note only: seconds; must end inside the item."},
+                     "duration": {"type": "number", "description": "note only: in the payload's time_unit; must end inside the item."},
                      "controller": {"type": "integer", "minimum": 0, "maximum": 127, "description": "cc only: controller number."},
                      "value": {"type": "integer", "minimum": 0, "maximum": 16383,
                                "description": "cc and program_change: 0..127. pitch_bend: 0..16383, 8192 = centre."}}}}},
-     ["start_seconds", "length_seconds", "events"], True, False, True),
+     ["events"], True, False, True),
     ("save_project_as", "Save to a NEW absolute .rpp path, or export explicitly named tracks as a media-free .RTrackTemplate. Existing files are refused. Requires project save gate.",
      {"path": {"type": "string"}, "template": {"type": "boolean"}, "track_guids": {"type": "array", "items": {"type": "string"}}}, ["path"], True, True, True),
     ("get_fx_preset",
@@ -2115,6 +2445,163 @@ def tool_insert_performance_audition(args):
 TOOLS.append({"name": "insert_performance_audition", "description": "Insert a repeatable 15-second melodic test of expression, modulation, sustain and octave range. Use a separate audition project. Render with capture_track_audio and audition; MIDI success does not prove controller response.",
               "inputSchema": _schema({"target_track_guid": {"type": "string"}, "start_seconds": {"type": "number"}, "pitch": {"type": "integer"}, **DRY_RUN_PROP}, ["target_track_guid"]),
               "handler": tool_insert_performance_audition})
+
+
+def _instrument_sender(kind, payload, **_):
+    return _send(kind, payload, timeout_ms=30000)
+
+
+def tool_instruments(args):
+    """Named instrument library: list/show (read-only), save, load, remove."""
+    import instruments as inst
+    action = args.get("action")
+    try:
+        if action == "list":
+            rows = inst.find(inst.load_library(BRIDGE_ROOT), role=args.get("role"),
+                             tag=args.get("tag"))
+            return _text(json.dumps(rows, indent=1))
+        if action == "show":
+            lib = inst.load_library(BRIDGE_ROOT)
+            if args.get("name") not in lib:
+                return _text(f"no instrument named {args.get('name')!r}", is_error=True)
+            return _text(json.dumps(lib[args["name"]], indent=1))
+        if action == "remove":
+            inst.remove(BRIDGE_ROOT, args.get("name"))
+            return _text(json.dumps({"ok": True, "removed": args.get("name")}))
+        if action not in ("save", "save_rig", "load"):
+            return _text(f"unknown instruments action: {action!r}", is_error=True)
+        entry0 = inst.load_library(BRIDGE_ROOT).get(args.get("name") or "", {})
+        needed = ("name",) if action == "load" and entry0.get("rig") else ("name", "track")
+        for key in needed:
+            if not args.get(key):
+                return _text(f"instruments {action} needs '{key}'", is_error=True)
+        if not reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True):
+            return _reaper_down_result("instruments")
+        if action == "save_rig":
+            if not args.get("role"):
+                return _text("instruments save_rig needs 'role'", is_error=True)
+            entry, names = inst.save_rig(
+                BRIDGE_ROOT, _instrument_sender, args["name"], args["track"], args["role"],
+                library=args.get("library"), maps=args.get("maps"), tags=args.get("tags"),
+                notes=args.get("notes"), overwrite=bool(args.get("overwrite")))
+            return _text(json.dumps({"ok": True, "saved_rig": args["name"],
+                                     "tracks": names}, indent=1))
+        if action == "load" and entry0.get("rig"):
+            entry, added, play = inst.load_rig(BRIDGE_ROOT, _instrument_sender, args["name"])
+            return _text(json.dumps({"ok": True, "loaded_rig": args["name"], "added": added,
+                                     "play_track_guid": play, "maps": entry.get("maps")},
+                                    indent=1))
+        if action == "save":
+            if not args.get("role"):
+                return _text("instruments save needs 'role'", is_error=True)
+            entry, data = inst.save_from_track(
+                BRIDGE_ROOT, _instrument_sender, args["name"], args["track"], args["role"],
+                library=args.get("library"), maps=args.get("maps"), range_=args.get("range"),
+                articulations=args.get("articulations"), tags=args.get("tags"),
+                notes=args.get("notes"), overwrite=bool(args.get("overwrite")))
+            return _text(json.dumps({"ok": True, "saved": dict(entry, name=args["name"]),
+                                     "chain": data.get("chain")}, indent=1))
+        entry, data = inst.load_onto_track(BRIDGE_ROOT, _instrument_sender, args["name"],
+                                           args["track"],
+                                           allow_existing_fx=bool(args.get("allow_existing_fx")))
+        return _text(json.dumps({"ok": True, "loaded": args["name"], "track": args["track"],
+                                 "fx": data.get("fx"), "maps": entry.get("maps")}, indent=1))
+    except (inst.InstrumentError, ValueError) as exc:
+        return _text(str(exc), is_error=True)
+
+
+TOOLS.append({
+    "name": "instruments",
+    "description": (
+        "Named instrument library, so a sound is picked by name instead of by plugin index. "
+        "list/show: read-only; each entry has role, library, note maps (guitar/bass/drums map "
+        "names the generators use), playable range, tags, and the saved chain name or none. "
+        "save: the user has loaded a sound by hand on 'track' (any Kontakt library or Serum "
+        "preset); this saves that track's FX chain, plugin state included, as "
+        "FXChains/instrument-<name> and registers it. load: splice a saved instrument onto an "
+        "EMPTY track (refused if the track has FX unless allow_existing_fx) and verify the FX "
+        "landed; use the entry's maps when writing notes. remove: drop a user entry (shipped "
+        "catalog entries stay). save_rig: for a multi-output instrument (a Kontakt kit "
+        "feeding Kick/Snare/room tracks), save the instrument track plus every track its "
+        "sends and folders reach as a track template; load of a rig adds all those tracks "
+        "and returns play_track_guid, where the MIDI goes. Errors name the problem; "
+        "nothing is half-registered."),
+    "inputSchema": _schema({
+        "action": {"type": "string", "enum": ["list", "show", "save", "save_rig", "load",
+                                              "remove"]},
+        "name": {"type": "string", "description": "lowercase name, e.g. dark-pad"},
+        "track": {"type": "string", "description": "exact track name (save: source, load: destination)"},
+        "role": {"type": "string", "enum": ["guitar", "bass", "drums", "synth", "keys",
+                                            "orchestral", "vocal", "other"]},
+        "tag": {"type": "string", "description": "list: filter by one tag"},
+        "library": {"type": "string", "description": "save: what the sound is, e.g. 'Serum 2: PD - Dark Matter'"},
+        "maps": {"type": "object", "description": "save: {guitar|bass|drums: map name}"},
+        "range": {"type": "array", "items": {"type": "integer"}, "description": "save: [low, high] MIDI notes"},
+        "articulations": {"type": "object", "description": "save: {articulation: keyswitch MIDI note}"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+        "overwrite": {"type": "boolean", "description": "save: replace an existing saved chain"},
+        "allow_existing_fx": {"type": "boolean", "description": "load: append to a track that has FX"},
+    }, required=["action"]),
+    "handler": tool_instruments,
+})
+
+
+def tool_song_plan(args):
+    """Song planner over one sheet file: check/show (read-only), approve, draft."""
+    import songplan as sp
+    action, path = args.get("action"), args.get("sheet")
+    if not path or not isinstance(path, str):
+        return _text("song_plan needs 'sheet' (path to the sheet JSON)", is_error=True)
+    path = os.path.abspath(os.path.expanduser(path))
+    try:
+        sheet = sp.load(path)
+        if action == "show":
+            return _text(sp.render_text(sheet))
+        problems = sp.check(sheet, BRIDGE_ROOT)
+        if action == "check" or problems:
+            return _text(json.dumps({"ok": not problems, "problems": problems,
+                                     "approved": sp.is_approved(sheet)}, indent=1),
+                         is_error=bool(problems))
+        if action == "approve":
+            sp.save(path, sp.approve(sheet))
+            return _text(json.dumps({"ok": True, "approved": path}))
+        if action != "draft":
+            return _text(f"unknown song_plan action: {action!r}", is_error=True)
+        if not sp.is_approved(sheet):
+            return _text(json.dumps({"ok": False, "problems": [
+                "the sheet is not approved (or changed after approval); show it, get a "
+                "yes, then approve it"]}, indent=1), is_error=True)
+        if not reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True):
+            return _reaper_down_result("song_plan")
+        report = sp.draft(sheet, BRIDGE_ROOT, _instrument_sender,
+                          seed=int(args.get("seed") or 101))
+        return _text(json.dumps(report, indent=1), is_error=not report["ok"])
+    except sp.SheetError as exc:
+        return _text(json.dumps({"ok": False, "problems": exc.problems}, indent=1),
+                     is_error=True)
+    except (OSError, ValueError) as exc:
+        return _text(str(exc), is_error=True)
+
+
+TOOLS.append({
+    "name": "song_plan",
+    "description": (
+        "Song planner. A sheet JSON (see docs/song-planner.md and skills/song-planner) "
+        "holds title, tempo, key, parts (instrument-library names) and sections with bars, "
+        "energy, drum lanes, 16-cell riff bars and layer notes. check: every problem at once. "
+        "show: the readable sheet to put in front of the person. approve: ONLY after the "
+        "person explicitly said yes to the whole sheet; any later edit cancels it. draft: "
+        "refuses an unapproved sheet, then opens a NEW project tab and writes tempo, tracks, "
+        "saved sounds, a region per section, drums, both guitars, bass and layers, each step "
+        "reported separately. 4/4 and one tempo per song only. Never saves the project."),
+    "inputSchema": _schema({
+        "action": {"type": "string", "enum": ["check", "show", "approve", "draft"]},
+        "sheet": {"type": "string", "description": "path to the sheet JSON"},
+        "seed": {"type": "integer", "description": "draft: humanizing seed"},
+    }, required=["action", "sheet"]),
+    "handler": tool_song_plan,
+})
 
 def tool_transcribe_drums(args):
     import drum_transcription as transcription
@@ -2221,11 +2708,17 @@ def handle_message(msg):
     if method == "initialize":
         requested = (msg.get("params") or {}).get("protocolVersion")
         version = requested if requested in SUPPORTED_PROTOCOLS else DEFAULT_PROTOCOL
-        return _rpc_result(mid, {
+        result = {
             "protocolVersion": version,
             "capabilities": {"tools": {}},
             "serverInfo": SERVER_INFO,
-        })
+            "instructions": SERVER_INSTRUCTIONS,
+        }
+        # Blind tests (e.g. model composing challenges) must not hand the
+        # model the composing guide, so the instructions can be switched off.
+        if os.environ.get("REAPER_MCP_NO_INSTRUCTIONS"):
+            del result["instructions"]
+        return _rpc_result(mid, result)
     if method == "ping":
         return _rpc_result(mid, {})
     if method == "tools/list":
@@ -2275,7 +2768,9 @@ def main():
             if not isinstance(msg, dict):
                 response = _rpc_error(None, -32600, "invalid request")
             else:
+                started = time.time()
                 response = handle_message(msg)
+                _session_log(msg, response, started, time.time())
         if response is not None:
             sys.stdout.write(json.dumps(response, separators=(",", ":")) + "\n")
             sys.stdout.flush()

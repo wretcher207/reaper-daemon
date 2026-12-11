@@ -107,10 +107,31 @@ KICK_RUN_BAND = (105, 112)
 # Per-kit voice preferences, keyed by map name. A kit can say "the snare I reach
 # for is the rimshot, held in this band." Unset -> plain role, full 1-127 range.
 VOICE_PROFILE = {
-    # Monarch: David plays the rimshot snare (fuller, louder), 90-110. He played
-    # 91/99/108/110 here and confirmed loud-as-fuck is the intent.
-    "RS Monarch": {"snare_role": "SNARE_RIM", "snare_vel": (90, 110)},
+    # Monarch (David, 2026-10-24): tight per-piece bands + blast/double-bass rules.
+    # Shared by groovekit.render and humanize.plan_humanize. Alias RS_Monarch_live
+    # covers the discover-map overlay from a live Kontakt session.
+    "RS Monarch": {
+        "snare_role": "SNARE_RIM",
+        "snare_vel": (92, 98),            # non-blast snare (center + rim)
+        "snare_center_vel": (92, 98),
+        "blast_snare_vel": (90, 98),      # blast snare: audible, not shotgun
+        "kick_vel": (101, 109),
+        "kick_run_band": (101, 109),      # double-bass stays in the same band
+        "kick_weakfoot_drop": (3, 5),     # left-foot weakness inside the narrow band
+        "tom_vel": (101, 115),            # fills crescendo to the last tom hits
+        "crash_vel": (108, 127),          # crashes/china/splash stay strong
+        "china_vel": (108, 127),
+        "splash_vel": (104, 124),
+        "stack_vel": (100, 120),
+        "hat_closed_vel": (70, 100),      # lighter between shell accents
+        "hat_open_vel": (85, 110),
+        "hat_pedal_vel": (55, 85),
+        "ride_vel": (75, 105),            # ride tip: lighter unless with kick/snare
+        "bell_vel": (95, 118),
+        "golden_min_gap": 2,              # never same velocity twice in a row
+    },
 }
+VOICE_PROFILE["RS_Monarch_live"] = VOICE_PROFILE["RS Monarch"]
 
 # Hi-hat velocity curve: closed is played softer, open is louder. Multiplies the
 # resolved hat velocity by role.
@@ -364,6 +385,40 @@ def _fatigue_factor(pos, run_len):
         return 0.0
     frac = (pos / (run_len - 1)) ** 1.5
     return 0.20 * frac  # fraction of (base-1) to subtract
+
+
+def pull_apart(v, prev, lo, hi, gap=4):
+    """Move `v` at least `gap` away from `prev`, staying inside [lo, hi].
+
+    This is the render() golden-rule nudge. A wide band (every Monarch voice)
+    still separates by `gap`. A band too narrow to hold `gap` used to pin both
+    hits on the same bound — an exact repeat. When any other velocity exists,
+    the result is at least 2 apart (or 1, if the band is only one wide).
+    """
+    lo, hi = int(lo), int(hi)
+    if prev is None:
+        return max(lo, min(hi, v))
+    if abs(v - prev) < gap:
+        v = prev + gap if v >= prev else prev - gap
+    v = max(lo, min(hi, v))
+    if abs(v - prev) < gap:
+        v = prev - gap if prev >= hi - (gap - 1) else prev + gap
+        v = max(lo, min(hi, v))
+    # The file stores an integer velocity. Compare those integers, not the
+    # pre-round floats: 100.4 and 100.0 both become 100, and a fallback that
+    # measures distance from 100.4 can miss the free neighbor at 101.
+    emitted = int(round(max(lo, min(hi, v))))
+    prev_emitted = int(round(max(lo, min(hi, prev))))
+    if emitted == prev_emitted and hi > lo:
+        need = 2 if (hi - lo) >= 2 else 1
+        best = None
+        for cand in range(lo, hi + 1):
+            dist = abs(cand - prev_emitted)
+            if dist >= need and (best is None or dist < abs(best - prev_emitted)):
+                best = cand
+        if best is not None:
+            return best
+    return v
 
 
 def render(sections, params, rng):
@@ -670,17 +725,7 @@ def render(sections, params, rng):
             if it.get("_lo") is not None:
                 lo = max(lo, it["_lo"])
             prev_v = prev_v_by_pitch.get(pitch)
-            v = it["vel"]
-            if prev_v is not None and abs(v - prev_v) < 4:
-                v = prev_v + 4 if v >= prev_v else prev_v - 4
-            # clamp to this pitch's band so the neighbor relationship holds
-            # on bounded values (kick ceiling, snare band).
-            v = max(lo, min(hi, v))
-            # if clamping collapsed the gap (e.g. both pinned at the ceiling),
-            # push the other way, still within the band.
-            if prev_v is not None and abs(v - prev_v) < 4:
-                v = prev_v - 4 if prev_v >= hi - 3 else prev_v + 4
-                v = max(lo, min(hi, v))
+            v = pull_apart(it["vel"], prev_v, lo, hi)
             it["vel"] = v
             prev_v_by_pitch[pitch] = v
 
