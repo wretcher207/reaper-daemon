@@ -408,10 +408,12 @@ _G.reaper.SNM_SetIntConfigVar = nil
 local tok = ear()
 eq(tok.guaranteed, false, "no SWS -> not guaranteed")
 ok(tok.restore == nil, "no SWS -> nothing to restore")
-ok(tok.reason:find("Automatically close when finished", 1, true) ~= nil,
-   "no SWS remediation names auto-close")
-ok(tok.reason:find("Save render statistics", 1, true) ~= nil,
-   "no SWS remediation names render statistics")
+-- 2026-12-11: the old remediation (tick two boxes in the render window)
+-- could never work, since without SWS the bridge cannot read those settings.
+ok(tok.reason:find("SWS extension not installed", 1, true) ~= nil,
+   "no SWS reason says SWS is missing")
+ok(tok.reason:find("sws-extension.org", 1, true) ~= nil,
+   "no SWS reason says where to get it")
 ok(rpe(tok):find("RENDER_PREFERENCES_UNSAFE", 1, true) ~= nil,
    "no SWS capture refuses before opening the render window")
 eq(rar(tok), true, "no SWS restore is a harmless no-op")
