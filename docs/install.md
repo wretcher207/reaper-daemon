@@ -1,6 +1,8 @@
 # Install
 
-Requires REAPER and Python 3.10 or newer. No pip packages.
+Requires REAPER and Python 3.10 or newer. No pip packages. Measuring (render,
+capture, `verify`) also needs the free
+[SWS extension](https://www.sws-extension.org/).
 
 ## One command
 
@@ -21,6 +23,7 @@ pointing at this clone. It is idempotent. Re-run it any time you move the repo.
 | `--dry-run` | preview, change nothing |
 | `--uninstall` | remove the managed auto-start block |
 | `--bridge-root /path/to/clone` | point the auto-start at a different clone |
+| `--resource-dir /dir` | REAPER's resource directory, for a portable or non-standard install |
 | `REAPER_RESOURCE_PATH=/dir` environment variable | override the resource directory |
 
 ## What the agent may write
@@ -57,6 +60,21 @@ startup scripts run, so a stale heartbeat in the first minute is normal.
 
 Still wrong? See [Troubleshooting](troubleshooting.md).
 
+## Update
+
+```bash
+git pull
+```
+
+Then restart REAPER, or send `reload_bridge`. Until you do, REAPER keeps
+running the bridge it loaded at startup, and a new command comes back as
+`UNKNOWN_COMMAND`. `get_status` reports `version_mismatch` when the bridge and
+the tools are on different releases.
+
+The Claude plugin and the Claude Desktop extension carry their own copy of the
+MCP server, so update those as well. ReaPack updates the bridge through
+`Extensions > ReaPack > Synchronize packages`.
+
 ## Load by hand instead
 
 Skip the auto-start and run the bridge yourself. In REAPER:
@@ -82,6 +100,11 @@ skills, and the MIDI note writer. Three things to know:
   those and point your agent at the clone. Audio-to-drum MIDI also needs the
   [optional transcription environment](transcription.md). ReaPack keeps the bridge and the
   bundled skills updated.
+- **Turn on audio writes by hand.** The switches in
+  [What the agent may write](#what-the-agent-may-write) are set by
+  `setup/install.py`, which ReaPack does not ship. Open `bridge_config.json`
+  next to the bridge script, add `"allow_audio_writes": true`, then send
+  `reload_bridge` or restart REAPER.
 - **Point your agent at the install folder.** ReaPack installs to
   `<REAPER resource>/Scripts/reaper-daemon/`. Right-click the package in
   ReaPack and choose "Show in explorer/finder" for the exact path.

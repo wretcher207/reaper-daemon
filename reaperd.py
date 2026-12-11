@@ -40,6 +40,10 @@ import sys
 import tempfile
 import time
 
+# The launcher name to show in fix hints: `python3` is often a dead Store stub
+# on Windows.
+PYTHON = "python" if os.name == "nt" else "python3"
+
 # expanduser+abspath: a literal "~" in REAPER_DAEMON_ROOT (or --bridge-root)
 # used to silently mkdir "./~/.../inbox" in the CWD and queue commands nowhere.
 BRIDGE_ROOT = os.path.abspath(os.path.expanduser(
@@ -468,7 +472,7 @@ def cmd_send(args):
     except (TimeoutError, ValueError, StaleReplyError) as e:
         print(f"error: {e}", file=sys.stderr)
         if isinstance(e, TimeoutError):
-            print("       (is the bridge running? try: python3 reaperd.py status)",
+            print(f"       (is the bridge running? try: {PYTHON} reaperd.py status)",
                   file=sys.stderr)
         return 1
     if reply is not None:
@@ -485,10 +489,20 @@ def cmd_send(args):
 
 
 def cmd_cmd(args):
+    text = args.payload
     try:
-        payload = json.loads(args.payload)
+        # @file reads the payload from a JSON file. Windows PowerShell 5.1
+        # strips the double quotes out of an inline '{"a":1}' before Python
+        # sees it, so an inline payload cannot be typed there.
+        if text.startswith("@"):
+            with open(text[1:], "r", encoding="utf-8-sig") as f:
+                text = f.read()
+        payload = json.loads(text)
     except Exception as e:
         print(f"error: payload is not valid JSON: {e}", file=sys.stderr)
+        if os.name == "nt" and not args.payload.startswith("@"):
+            print("       PowerShell removes the quotes from inline JSON. Put the "
+                  "payload in a file and pass @file.json instead.", file=sys.stderr)
         return 1
     res = send_type(args.type, payload, bridge_root=args.bridge_root,
                     timeout_ms=render_timeout_ms(args.type, payload, args.timeout),
@@ -551,7 +565,7 @@ def status_ok(bridge_root=None, quiet=False):
             say("DEAD: REAPER is up but no heartbeat file. Bridge never loaded.")
         else:
             say("DEAD: no heartbeat file. Bridge never loaded (is REAPER running?).")
-        say("      Fix: python3 setup/install.py, then relaunch REAPER.")
+        say(f"      Fix: {PYTHON} setup/install.py, then relaunch REAPER.")
         return False
     age = time.time() - os.path.getmtime(hb)
     proj = alive = busy = "?"
@@ -2072,7 +2086,7 @@ def build_parser():
 
     s = sub.add_parser("cmd", help="send by <type> + <payload-json>")
     s.add_argument("type", help="command type (get_context, add_fx, ...)")
-    s.add_argument("payload", help="payload as a JSON string")
+    s.add_argument("payload", help="payload as a JSON string, or @file.json")
     # default None, not 10000: that lets render_timeout_ms tell "the user asked
     # for 10s" apart from "nobody said", so capture/render can widen their own
     # budget without overriding an explicit --timeout.
@@ -2389,6 +2403,15 @@ def cmd_recipe(args):
 
 
 def main(argv=None):
+    # Piped output on Windows defaults to cp1252, which cannot print a project
+    # or track name in Cyrillic or Japanese: `status` died mid-line with a
+    # traceback, and an agent reading the pipe saw a dead bridge.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     args = build_parser().parse_args(argv)
     if getattr(args, "bridge_root", None):
         args.bridge_root = os.path.abspath(os.path.expanduser(args.bridge_root))
