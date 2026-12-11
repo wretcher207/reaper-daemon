@@ -76,7 +76,12 @@ Avoid converting a preference into a fixed cymbal quota. Leave room for a
 deliberately repetitive passage when the music calls for it.
 
 The workshop currently supports 4/4, 1 to 64 bars, 40 to 320 BPM, and grids of
-8, 12, 16, 24, 32, 48 or 64 steps per bar. Each candidate must match the brief's
+8, 12, 16, 24, 32, 48 or 64 steps per bar. The drum engine itself takes
+`@meter`, `@swing` and `@timing` (see `skills/drum-apparatus/SKILL.md`); a
+candidate in another meter renders, but the workshop's bar count and length
+still assume 4/4. Candidates render under the active style (see
+[Drums](drums.md#styles)), so the same DSL can come out with different
+velocities under `neutral` and `metal`. Each candidate must match the brief's
 tempo, bar count and kit. Exact second-based endings need a separate arrangement
 step when the length doesn't fall on a bar boundary.
 
