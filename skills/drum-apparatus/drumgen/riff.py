@@ -22,14 +22,18 @@ import sys
 # ---- RPP parsing -----------------------------------------------------------
 
 def parse_project(rpp_path, track_name):
-    """Return {tempo, items:[{source, position, length}]} for the named track.
-    source is an absolute path to the item's WAV."""
+    """Return {tempo, meter, items:[{source, position, length}]} for the named
+    track. source is an absolute path to the item's WAV. meter is the project's
+    (num, den) from the TEMPO line (REAPER writes "TEMPO 120 4 4"), else 4/4."""
     with open(rpp_path, "r", errors="replace") as f:
         text = f.read()
     proj_dir = os.path.dirname(os.path.abspath(rpp_path))
 
-    m = re.search(r"^\s*TEMPO\s+([0-9.]+)", text, re.M)
+    m = re.search(r"^\s*TEMPO\s+([0-9.]+)(?:[ \t]+(\d+)[ \t]+(\d+))?", text, re.M)
     tempo = float(m.group(1)) if m else 120.0
+    meter = (int(m.group(2)), int(m.group(3))) if m and m.group(2) else (4, 4)
+    if meter[0] < 1 or meter[1] < 1:
+        meter = (4, 4)
 
     # Split into TRACK blocks and find ours by NAME (quoted or bare).
     items = []
@@ -49,7 +53,7 @@ def parse_project(rpp_path, track_name):
                               "position": float(pos.group(1)),
                               "length": float(length.group(1)) if length else None})
         break
-    return {"tempo": tempo, "items": items}
+    return {"tempo": tempo, "meter": meter, "items": items}
 
 
 # ---- WAV reading (handles 32-bit float, which stdlib `wave` rejects) -------
@@ -198,7 +202,7 @@ def strong_onsets(onsets, keep_pct):
 # ---- quantize to a kick grid ----------------------------------------------
 
 def onsets_to_kick_grid(onsets, tempo, bars, grid=16, item_start=0.0, start_bar=0,
-                        offset_steps=0):
+                        offset_steps=0, meter=(4, 4)):
     """Snap onsets to a `grid`-per-bar lane and return a kick string of bars*grid
     cells ('x' = hit, '.' = rest), covering [start_bar, start_bar+bars).
     Rests are '.' because that is the only rest cell the groove DSL accepts —
@@ -208,8 +212,11 @@ def onsets_to_kick_grid(onsets, tempo, bars, grid=16, item_start=0.0, start_bar=
     The grid is anchored to item time 0, but a stem's musical downbeat may sit a
     step off that (lead-in / where bar 1 actually starts). David's GTR_1 read one
     16th early -> offset_steps=+1 lands it. Per-stem, so it's a knob, not a const.
+
+    meter (num, den) sets the bar length; `grid` stays cells per bar, as in the
+    DSL (a 7/8 bar of 16ths is grid 14).
     """
-    step_s = (60.0 / tempo) * 4.0 / grid
+    step_s = (60.0 / tempo) * (meter[0] * 4.0 / meter[1]) / grid
     total = bars * grid
     offset = start_bar * grid
     cells = ["."] * total
@@ -233,6 +240,7 @@ def format_grid(kick, grid=16):
 def riff_to_kicks(rpp_path, track_name, bars=4, start_bar=0, grid=16,
                   keep_pct=100, offset_steps=0, max_seconds=None):
     """End to end: project + track name -> proposed kick string + meta.
+    Bars follow the project's time signature (the RPP TEMPO line).
     keep_pct<100 keeps only the loudest attacks (open/accented notes -> sparser,
     closer to David's one-kick-per-transient slam style). keep_pct=100 keeps every
     pick attack (gallops/triplets on fast riffs). offset_steps calibrates phase."""
@@ -250,8 +258,8 @@ def riff_to_kicks(rpp_path, track_name, bars=4, start_bar=0, grid=16,
     onsets = detect_onsets(mono, sr)
     times = strong_onsets(onsets, keep_pct) if keep_pct < 100 else [t for t, _ in onsets]
     kick = onsets_to_kick_grid(times, proj["tempo"], bars, grid, it["position"],
-                               start_bar, offset_steps)
-    return {"tempo": proj["tempo"], "source": it["source"], "sr": sr,
+                               start_bar, offset_steps, proj["meter"])
+    return {"tempo": proj["tempo"], "meter": proj["meter"], "source": it["source"], "sr": sr,
             "onsets": onsets, "kept": len(times), "kick": kick, "grid": grid,
             "item_count": len(proj["items"])}
 

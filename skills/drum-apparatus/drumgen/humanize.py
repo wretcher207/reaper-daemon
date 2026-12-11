@@ -6,9 +6,11 @@ solves the sibling problem: take a MIDI drum part that already exists -- typical
 programmed dead-flat at velocity 127 and hard-quantized -- and give it dynamics
 and micro-timing after the fact, with no articulation metadata to lean on.
 
-It reuses the same taste constants as the renderer (David's kick ceiling, the RS
-Monarch rimshot band, the closed-hat curve, the cymbal+shell boost) so a
-humanized take and a rendered one share one voice. What it cannot borrow -- which
+It reads the same taste as the renderer -- the active style's "drums" section
+(drumgen.taste): family bands, per-kit voice profiles, the closed-hat curve and
+whether the no-repeat rule is enforced -- so a humanized take and a rendered one
+share one voice. Under the metal style that is David's kick ceiling, the RS
+Monarch rimshot band and the golden rule, exactly as before styles existed. What it cannot borrow -- which
 hit is an accent vs a ghost -- it infers from metric position, the way a player
 reads a chart.
 
@@ -19,8 +21,11 @@ through the bridge's index-addressed `apply_note_edits`, which -- unlike the
 double-triggers), so nothing gets skipped.
 """
 import random
+from fractions import Fraction
 
 from . import goldenrule
+from . import meter as _meter
+from . import taste as _taste
 
 try:  # reuse the renderer's taste constants when the package is importable
     from .groovekit import (KICK_VEL_MAX, KICK_VEL_MIN, KICK_RUN_BAND,
@@ -55,9 +60,12 @@ ROLE_FAMILY = {
     "STACK": "stack",
     "BELL": "bell", "RIDE_BELL": "bell", "RIDE_CRASH": "bell",
     "RIDE_TIP": "ride",
+    "CLAP": "clap", "SIDE_STICK": "side_stick", "TAMBOURINE": "tambourine",
+    "SHAKER": "shaker", "COWBELL": "cowbell",
 }
 
-# family -> (center, lo, hi). Bands hold David's approved tone from the first
+# family -> (center, lo, hi). The METAL style's bands (styles/metal.json keeps
+# the same numbers; plan_humanize reads the active style). Bands hold David's approved tone from the first
 # Monarch pass: kick under his ceiling, rimshot in its band, closed hats pulled
 # under the open ones, cymbals loud. `kick` and `snare_rim` hi are overridden
 # per-kit from VOICE_PROFILE where present.
@@ -91,7 +99,12 @@ CYMBAL_FAMILIES = {"crash", "china", "splash", "stack", "bell", "ride"}
 NO_MOVE_FAMILIES = {"snare_flam"}
 
 # note-name keyword -> family, for pitches the kit map does not cover.
+# Hand percussion comes first so "Cowbell" is not read as a ride bell and
+# "Side Stick" not as a snare.
 NAME_KEYWORDS = [
+    ("clap", "clap"), ("side stick", "side_stick"), ("sidestick", "side_stick"),
+    ("cross stick", "side_stick"), ("tambourine", "tambourine"),
+    ("shaker", "shaker"), ("maraca", "shaker"), ("cowbell", "cowbell"),
     ("kick", "kick"), ("flam", "snare_flam"), ("ghost", "snare_ghost"),
     ("rim", "snare_rim"), ("snare", "snare_center"),
     ("floor", "tom"), ("rack", "tom"), ("tom", "tom"),
@@ -247,8 +260,20 @@ def _fill_ramp(runs):
     return ramp, in_fill
 
 
+def _metric(meter, bar_ticks, sixteenth):
+    """Accent positions for one bar, in 16th steps: (pulses, backbeats).
+    None for 4/4, which keeps its original arithmetic in plan_humanize."""
+    if meter is None or (tuple(meter[:2]) == (4, 4) and not (len(meter) > 2 and meter[2])):
+        return None
+    pulses, _ = _meter.accents(meter)
+    back = _meter.backbeats(meter)
+    to16 = lambda qn: int(round(qn * 4))
+    return {to16(p) for p in pulses}, {to16(p) for p in back}
+
+
 def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
-                  amount=25, seed=20260827, bar_ticks=None):
+                  amount=25, seed=20260827, bar_ticks=None, meter=None,
+                  style=None):
     """Plan a humanize pass over an existing take.
 
     notes: get_midi_notes rows (index, ppq, end_ppq, pitch, velocity).
@@ -256,20 +281,29 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
     amount: 0-100. Scales the random velocity wobble and the timing spread; the
             dynamic contour (accents, per-role balance) is always applied, since
             a flat-127 part needs the contour even at a light amount.
+    meter: the take's time signature, "7/8", "7/8 2+2+3" or (num, den[, groups]).
+            Sets the bar length (unless bar_ticks is given) and where the metric
+            accents fall. None reads the take as 4/4.
+    style: taste preset name (styles/<name>.json); None = the active style.
     Returns {"edits": [...], "summary": {...}}. Each edit is
     {index, velocity[, new_ppq, new_end_ppq]}: velocity for every classified
     note, position only for notes actually moved.
     """
     amount = max(0, min(100, amount))
     sixteenth = ppq / 4.0
+    if isinstance(meter, str):
+        meter = _meter.parse_meter(meter)
     if bar_ticks is None:
-        bar_ticks = ppq * 4          # 4/4
+        bar_ticks = ppq * 4 if meter is None else ppq * _meter.bar_qn(meter)
     steps_per_beat = 4               # 16th grid
+    metric = _metric(meter, bar_ticks, sixteenth)
     fam = pitch_families(kit_map, note_names)
 
-    # per-kit band overrides from the renderer's voice profile (Monarch etc.)
-    band = dict(FAMILY_BAND)
-    profile = VOICE_PROFILE.get(map_name or "", {})
+    # per-kit band overrides from the style's voice profile (Monarch etc.)
+    taste = _taste.drums(style)
+    band = dict(taste["family_band"])
+    band.setdefault("other", FAMILY_BAND["other"])
+    profile = taste["voice_profiles"].get(map_name or "", {})
     def _apply_band(family, key, fallback_key=None):
         pair = profile.get(key) or (profile.get(fallback_key) if fallback_key else None)
         if not pair:
@@ -299,7 +333,9 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
     _apply_band("bell", "bell_vel")
     blast_snare_band = profile.get("blast_snare_vel")  # (lo, hi) or None
     weak_drop = profile.get("kick_weakfoot_drop", (7, 9))
-    golden_gap = int(profile.get("golden_min_gap", 3))
+    golden_gap = int(profile.get("golden_min_gap", taste["no_repeat_gap"]))
+    no_repeat = taste["no_repeat"]
+    hat_curve = taste["role_curve"]
 
     ordered = sorted(notes, key=lambda n: n["index"])
     tick_index = {}
@@ -316,7 +352,7 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
     # not the general kick center — a foot on a beater does not ride the
     # section's dynamic the way a hand on a shell does.
     run_kicks = set()
-    run_lo, run_hi = profile.get("kick_run_band", KICK_RUN_BAND)
+    run_band = profile.get("kick_run_band", taste["kick_run_band"])
     kicks = [n for n in ordered if family_of(n) == "kick"]
     kicks.sort(key=lambda n: n["ppq"])
     i = 0
@@ -357,14 +393,18 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
     for n in ordered:
         f = family_of(n)
         c, lo, hi = band.get(f, band["other"])
-        if n["index"] in run_kicks:
-            c, lo = run_hi, max(lo, run_lo)
+        if n["index"] in run_kicks and run_band is not None:
+            c, lo = run_band[1], max(lo, run_band[0])
         v = float(c)
         off = n["ppq"] % bar_ticks
         step = round(off / sixteenth)
         downbeat = (step == 0)
-        onbeat = (step % steps_per_beat == 0)
-        backbeat = step in (steps_per_beat, steps_per_beat * 3)  # beats 2 & 4
+        if metric is None:
+            onbeat = (step % steps_per_beat == 0)
+            backbeat = step in (steps_per_beat, steps_per_beat * 3)  # beats 2 & 4
+        else:
+            onbeat = step in metric[0]
+            backbeat = step in metric[1]
         in_fill = n["index"] in fill_notes
 
         if in_fill:
@@ -374,7 +414,7 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
         # Metric contour. Cymbals are ACCENTS in their own right -- stacking a
         # downbeat lift on top only drove them into the ceiling and flattened
         # them there, so they take no metric lift.
-        elif f in ("snare_rim", "snare_center", "snare_flam"):
+        elif f in ("snare_rim", "snare_center", "snare_flam", "clap", "side_stick"):
             if backbeat:
                 v += 8
             elif onbeat:
@@ -408,9 +448,12 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
             progress = blast_notes[n["index"]]
             v -= 3.0 * progress   # kick fatigue matches the snare sag
         if f == "hat_closed":
-            v *= HAT_CURVE.get("HH_CLOSED_TIP", 0.8)
-            eighth = round(off / (sixteenth * 2))
-            v += 7 if eighth % 2 == 0 else -5
+            v *= hat_curve.get("HH_CLOSED_TIP", 0.8)
+            if metric is None:
+                eighth = round(off / (sixteenth * 2))
+                v += 7 if eighth % 2 == 0 else -5
+            else:
+                v += 7 if onbeat else -5
         if f in ("hat_closed", "hat_open", "hat_pedal", "ride"):
             # Harder when coinciding with kick/snare; lighter between accents.
             shelled = any(family_of(m) in {"kick", "snare_center", "snare_rim", "snare_flam"}
@@ -454,7 +497,7 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
             v = new_vel[n["index"]]
             if peak is not None and v < peak:
                 v = peak                       # non-decreasing: the crescendo
-            lp = last_by_pitch.get(n["pitch"])
+            lp = last_by_pitch.get(n["pitch"]) if no_repeat else None
             if lp is not None and v - lp < 2:
                 v = lp + 2                     # same drum: not the same value twice
             raw[n["index"]] = v
@@ -483,7 +526,7 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
     for n in ordered:
         by_pitch.setdefault(n["pitch"], []).append(n)
     MIN_GAP = max(2, golden_gap)
-    for pitch, lst in by_pitch.items():
+    for pitch, lst in (by_pitch.items() if no_repeat else ()):
         lst.sort(key=lambda n: n["ppq"])
         f = family_of(lst[0])
         _, lo, hi = band.get(f, band["other"])
@@ -521,8 +564,9 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
     for pitch, lst in by_pitch.items():
         _, lo, hi = band.get(family_of(lst[0]), band["other"])
         pitch_bands[pitch] = (lo, hi)
-    new_vel = goldenrule.enforce(ordered, new_vel, pitch_bands,
-                                 min_gap=goldenrule.HARD_FLOOR_GAP)
+    if no_repeat:
+        new_vel = goldenrule.enforce(ordered, new_vel, pitch_bands,
+                                     min_gap=goldenrule.HARD_FLOOR_GAP)
 
     # ---- timing pass: one offset per tick (unison lock), preserve duration ---
     trng = random.Random(seed + 1)
@@ -581,6 +625,8 @@ def plan_humanize(notes, ppq, *, kit_map=None, note_names=None, map_name=None,
         "blasts": len(blasts),
         "blast_notes": len(blast_notes),
         "unclassified": fam_counts.get("other", 0),
+        "style": _taste.name(style),
+        "meter": _meter.label(meter) if meter else "4/4",
         "max_move_ticks": max(moves) if moves else 0,
         "mean_move_ticks": round(sum(moves) / len(moves), 2) if moves else 0,
     }

@@ -19,6 +19,12 @@ ROLE_KEYS = [
     "SPLASH_L", "SPLASH_R", "BELL",
 ]
 
+# Hand percussion and electronic voices. OPTIONAL: a map carries them only when
+# its note is known (GM Standard: General MIDI Level 1 percussion keys 37 side
+# stick, 39 hand clap, 54 tambourine, 56 cowbell, 70 maracas). They have no
+# fallback, so on a kit without them groovekit drops the hits and warns.
+OPTIONAL_ROLE_KEYS = ["CLAP", "SIDE_STICK", "TAMBOURINE", "SHAKER", "COWBELL"]
+
 
 def load_maps():
     """Return all available drum-kit maps: built-in catalog + user overlay.

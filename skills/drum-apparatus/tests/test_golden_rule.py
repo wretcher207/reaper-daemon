@@ -13,6 +13,14 @@ from drumgen import goldenrule as G
 from drumgen.humanize import plan_humanize
 from drumgen import learn as L
 
+
+@pytest.fixture(autouse=True)
+def _metal_style(monkeypatch):
+    """These tests pin the owner's taste (tight Monarch bands, kick floor and
+    ceiling, the no-repeat rule): styles/metal.json."""
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+
+
 PPQ = 960
 BAR = PPQ * 4
 KIT = {24: "Kick", 28: "Snare Rimshot", 38: "Rack 1", 37: "Rack 2",

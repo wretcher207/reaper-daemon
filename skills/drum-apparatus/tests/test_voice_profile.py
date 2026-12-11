@@ -1,5 +1,14 @@
+import pytest
 from drumgen.groovekit import build
 from drumgen.catalog import load_maps
+
+
+@pytest.fixture(autouse=True)
+def _metal_style(monkeypatch):
+    """These tests pin the owner's taste (tight Monarch bands, kick floor and
+    ceiling, the no-repeat rule): styles/metal.json."""
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+
 
 DSL = (
     "@tempo 144\n@map RS Monarch\n@seed 1\n"
