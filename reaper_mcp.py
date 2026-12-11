@@ -95,7 +95,9 @@ def _session_log(msg, response, started, finished):
         return
     if not run or "id" not in msg:
         return
-    params = msg.get("params") or {}
+    params = msg.get("params")
+    if not isinstance(params, dict):   # malformed: already answered with -32602
+        params = {}
     result = (response or {}).get("result") or {}
     text = "\n".join(c.get("text", "") for c in result.get("content") or []
                      if isinstance(c, dict))
@@ -422,6 +424,8 @@ def tool_get_status(args):
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
+        if not isinstance(cfg, dict):
+            raise ValueError("bridge_config.json is not a JSON object")
         info["allow_risk_level_3"] = bool(cfg.get("allow_risk_level_3"))
         # Resolved the way the bridge resolves them: a specific key wins, an
         # absent one falls back to allow_risk_level_3. Reported so a caller can

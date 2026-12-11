@@ -301,6 +301,15 @@ def dismiss(dialog):
 
 # --- one pass -----------------------------------------------------------------
 
+def _pgrep_found_nothing():
+    """True only when pgrep ran and matched no REAPER process (exit code 1)."""
+    try:
+        r = subprocess.run(["pgrep", "-x", "REAPER|reaper"], capture_output=True, timeout=6)
+    except Exception:
+        return False
+    return r.returncode == 1
+
+
 def check(bridge_root, *, launch=False, dismiss_dialogs=False, sweep=True,
           last_launch=None, now=None, wait_after_launch=LAUNCH_WAIT,
           running=None, exe=None, launcher=launch_reaper, dialogs=None):
@@ -315,10 +324,14 @@ def check(bridge_root, *, launch=False, dismiss_dialogs=False, sweep=True,
     state = bridge_state(bridge_root, now)
     # Linux reports "no reaper process found" as unknown (None), because the
     # heartbeat is the authority there. With --launch that meant a closed
-    # REAPER was never started. Unknown plus a dead heartbeat counts as closed.
+    # REAPER was never started. A dead heartbeat plus a clean pgrep no-match
+    # counts as closed; a probe that failed stays unknown and launches nothing.
     if (running is None and launch and platform.system() == "Linux"
             and state["state"] in ("stale", "missing")):
-        running = False
+        if _pgrep_found_nothing():
+            running = False
+        else:
+            report["problems"].append("could not check for a running REAPER (pgrep failed); not launching")
     report["reaper_running"] = running
     if running is False and state["state"] in ("connected", "busy"):
         # The file outlives the process by up to FRESH_SECS; a heartbeat

@@ -1782,3 +1782,16 @@ def test_malformed_requests_get_an_error_not_a_crash():
         assert resp["error"]["code"] == -32602, params
     resp = reaper_mcp.handle_message(rpc("initialize", {"protocolVersion": ["x"]}))
     assert resp["result"]["protocolVersion"] == reaper_mcp.DEFAULT_PROTOCOL
+
+
+def test_session_log_and_status_survive_malformed_shapes(root, monkeypatch, tmp_path):
+    monkeypatch.setattr(reaper_mcp, "SESSION_DIR", str(tmp_path))
+    (tmp_path / "ACTIVE").write_text("run1", encoding="utf-8")
+    msg = rpc("tools/call", [1])
+    resp = reaper_mcp.handle_message(msg)
+    reaper_mcp._session_log(msg, resp, 0.0, 0.1)      # used to raise on a list
+    with open(os.path.join(root, "bridge", "bridge_config.json"), "w") as f:
+        f.write("null")
+    _write_heartbeat(root, config_error="not an object")
+    info = json.loads(result_text(call("get_status")))
+    assert info["problem"] == "CONFIG_INVALID"
