@@ -13,6 +13,20 @@
     "drum_map": "RS Monarch"
   },
   "drums": {},
-  "guitar": {},
+  "guitar": {
+    "mute_hold_ms": 12,
+    "nonlegato_clamp_ms": 3,
+    "default_chug": "pm5",
+    "art_vel": {
+      "accent": [116, 104, 127],
+      "sustain": [104, 90, 122],
+      "let_ring": [108, 94, 124],
+      "chord": [112, 100, 127],
+      "chart_chord": [112, 100, 127],
+      "staccato": [108, 96, 120],
+      "tremolo": [108, 96, 120],
+      "choke": [108, 96, 120]
+    }
+  },
   "keys": {}
 }

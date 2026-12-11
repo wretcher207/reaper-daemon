@@ -5,6 +5,20 @@
   "song_history": false,
   "defaults": {},
   "drums": {},
-  "guitar": {},
+  "guitar": {
+    "mute_hold_ms": 12,
+    "nonlegato_clamp_ms": 3,
+    "default_chug": "pm5",
+    "art_vel": {
+      "accent": [110, 96, 124],
+      "sustain": [96, 76, 118],
+      "let_ring": [98, 78, 120],
+      "chord": [100, 84, 122],
+      "chart_chord": [98, 80, 120],
+      "staccato": [100, 84, 118],
+      "tremolo": [100, 84, 118],
+      "choke": [100, 84, 118]
+    }
+  },
   "keys": {}
 }
