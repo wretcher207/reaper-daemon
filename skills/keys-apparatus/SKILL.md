@@ -89,7 +89,9 @@ python skills/keys-apparatus/keysgen.py --chords "Dm7 | G7 | Cmaj7" \
 python reaperd.py cmd insert_midi_file '{"target_track_name": "Keys", "midi_path": "/tmp/k.mid", "position": {"type": "bar", "bar": 9}}'
 ```
 
-Read the part back (`get_midi_notes`) before moving on. For strings, either
-insert the one multi-channel file onto a multitimbral instrument (channels
-1-5 = vln1, vln2, vla, vc, cb) or use `--split` and insert each
+Read the part back (`get_midi_notes`) before moving on. For strings, the default file puts every section on channel 1, for one
+ensemble patch on one track. `--section-channels` gives one file with
+channels 1-5 = vln1, vln2, vla, vc, cb for a multitimbral instrument, but
+REAPER asks how to import it and the bridge waits until someone answers, so
+prefer `--split` and insert each
 `OUT-<section>.mid` onto its own section track.

@@ -583,6 +583,22 @@ def test_cli_roman_chords_file_and_split(tmp_path):
         assert played and all(lo <= n["pitch"] <= hi and n["chan"] == 0 for n in played)
 
 
+def test_cli_strings_default_to_one_channel(tmp_path):
+    # A multi-channel file stops REAPER's import with a question, so the
+    # default is one channel for one ensemble patch; five is opt-in.
+    one, five = tmp_path / "one.mid", tmp_path / "five.mid"
+    for out, extra in ((one, []), (five, ["--section-channels"])):
+        r = run_cli("--chords", "Dm | Bb | F | C", "--pattern", "strings",
+                    "--meter", "6/8", "--out", str(out), *extra)
+        assert r.returncode == 0, r.stderr
+    d1, d5 = parse_smf(one.read_bytes()), parse_smf(five.read_bytes())
+    assert {n["chan"] for n in d1["notes"]} == {0}
+    assert {n["chan"] for n in d5["notes"]} == {0, 1, 2, 3, 4}
+    strikes = [(n["tick"], n["pitch"]) for n in d1["notes"]]
+    assert len(strikes) == len(set(strikes))          # no doubled strike
+    assert 0 < len(d1["notes"]) <= len(d5["notes"])
+
+
 def test_cli_errors_exit_2(tmp_path):
     r = run_cli("--chords", "C | Hm", "--out", str(tmp_path / "x.mid"))
     assert r.returncode == 2 and "bar 2" in r.stderr

@@ -27,6 +27,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
 from keysgen import ChartError, perform, write_smf      # noqa: E402
+from keysgen.perform import _no_overlap                  # noqa: E402
 from keysgen.patterns import PATTERNS, SECTIONS         # noqa: E402
 from keysgen.voicing import VOICINGS                    # noqa: E402
 
@@ -115,6 +116,9 @@ def main(argv=None):
     pl.add_argument("--keyswitches", help='strings: {"legato": 24, "spiccato": 25}')
     pl.add_argument("--split", action="store_true",
                     help="strings: one file per section (OUT-vln1.mid ...)")
+    pl.add_argument("--section-channels", action="store_true",
+                    help="strings: one file, each section on its own channel 1-5 "
+                         "(REAPER asks how to import a multi-channel file)")
     fe = ap.add_argument_group("feel")
     fe.add_argument("--tempo", type=float, default=120)
     fe.add_argument("--seed", type=int, default=0x6B65)
@@ -148,6 +152,8 @@ def main(argv=None):
                 path.write_bytes(write_smf(mine, tempo=args.tempo, meter=(num, den)))
                 files[name] = str(path)
         else:
+            if args.pattern == "strings" and not args.section_channels:
+                events = one_channel(events)
             out.write_bytes(write_smf(events, tempo=args.tempo, meter=(num, den)))
     except (ChartError, ValueError, KeyError, OSError) as exc:
         print(f"error: {str(exc).strip()}", file=sys.stderr)
@@ -155,6 +161,25 @@ def main(argv=None):
     info["out"] = files or str(out)
     print(json.dumps(info))
     return 0
+
+
+def one_channel(events):
+    """All string sections on channel 1, for one ensemble patch on one track.
+    A multi-channel file stops REAPER's import with a question. Two sections
+    on one pitch at one tick become one strike; the dynamics curve is the
+    first section's (they share the phrase shape)."""
+    first, out, seen = SECTIONS[0][3], [], set()
+    for e in sorted(events, key=lambda e: (e["tick"], e.get("pitch", -1))):
+        if e.get("type") == "cc":
+            if e["chan"] == first:
+                out.append(dict(e, chan=0))
+            continue
+        if (e["tick"], e["pitch"]) in seen:
+            continue
+        seen.add((e["tick"], e["pitch"]))
+        out.append(dict(e, chan=0))
+    _no_overlap([e for e in out if e.get("type") != "cc"])
+    return out
 
 
 if __name__ == "__main__":

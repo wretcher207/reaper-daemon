@@ -161,8 +161,10 @@ just before the first note. Short articulations (`spiccato`, `staccato`,
 `pizzicato`, `marcato`, `short`) and any `--grid` play the chords on the grid
 instead of holding them.
 
-Output: one file with five channels for a multitimbral instrument, or
-`--split` for one file per section (`OUT-vln1.mid`, `OUT-vln2.mid`,
+Output: by default one file with every section on channel 1, for one
+ensemble patch on one track. `--section-channels` writes one file with five
+channels for a multitimbral instrument; REAPER asks how to import a
+multi-channel file, and the bridge waits until someone answers. Or `--split` for one file per section (`OUT-vln1.mid`, `OUT-vln2.mid`,
 `OUT-vla.mid`, `OUT-vc.mid`, `OUT-cb.mid`, each on channel 1) to put on
 separate tracks. `--range` doesn't apply to strings.
 
