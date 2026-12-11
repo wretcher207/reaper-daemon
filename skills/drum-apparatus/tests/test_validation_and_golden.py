@@ -9,6 +9,13 @@ from drumgen.groovekit import DSLError, parse_dsl, render
 from drumgen.smf import write_smf
 
 
+@pytest.fixture(autouse=True)
+def _metal_style(monkeypatch):
+    """These tests pin the owner's taste (tight Monarch bands, kick floor and
+    ceiling, the no-repeat rule): styles/metal.json."""
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+
+
 def _render(dsl, seed=1, **extra):
     d = parse_dsl(dsl)
     params = {"tempo": d["tempo"], "ppq": d["ppq"], "map": d["map"], "humanize": 0}

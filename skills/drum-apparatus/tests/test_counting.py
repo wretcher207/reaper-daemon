@@ -87,7 +87,7 @@ def test_no_lane_is_invented():
 
 @pytest.mark.parametrize("parts, needle", [
     ({"A": {"kick": "x..x"}}, "4 cells"),           # longer than the block
-    ({"A": {"cowbell": "x"}}, "unknown lane"),
+    ({"A": {"didgeridoo": "x"}}, "unknown lane"),
     ({"C": {"kick": "x"}}, "names block C"),
     ({"A": {"kick": "K--"}}, "bad cell"),
 ])

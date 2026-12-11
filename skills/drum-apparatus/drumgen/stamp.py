@@ -14,13 +14,18 @@ New notes take their velocity and micro-timing from the shared humanize model
 (drumgen.humanize.plan_humanize, run over the take as it will be), then the
 golden rule is settled by moving ONLY the new notes. Notes already in the take
 are never re-velocitied or moved: a repeat between two of David's own hits is
-his call, not a defect to correct.
+his call, not a defect to correct. The golden-rule settling only runs when the
+active style enforces the no-repeat rule (metal does; neutral does not).
+
+The range's time signature comes from the bar grid: a 7/8 range is 14 steps a
+bar and the humanize accents follow 7/8.
 """
 
 from collections import Counter
 
 from . import goldenrule
-from .groovekit import CELL_REST, LANE_ROLE, VOICE_PROFILE
+from . import taste as _taste
+from .groovekit import CELL_REST, LANE_ROLE
 from .humanize import ROLE_FAMILY, pitch_families, plan_humanize
 
 MODES = ("replace", "merge", "gate")
@@ -70,7 +75,7 @@ def _lane_roles(lane):
     return LANE_ROLES.get(lane, [LANE_ROLE[lane][0]])
 
 
-def _resolve(lane, notes, kit_map, fam, map_name):
+def _resolve(lane, notes, kit_map, fam, map_name, style=None):
     """-> (target pitches, {cell kind: pitch to write}). Kinds: main, left,
     ghost, flam."""
     roles = _lane_roles(lane)
@@ -80,7 +85,8 @@ def _resolve(lane, notes, kit_map, fam, map_name):
             raise StampError(f"the kit map has no note for the '{lane}' lane")
         main_role = roles[0]
         if lane == "snare":
-            main_role = VOICE_PROFILE.get(map_name or "", {}).get("snare_role", "SNARE")
+            profiles = _taste.drums(style)["voice_profiles"]
+            main_role = profiles.get(map_name or "", {}).get("snare_role", "SNARE")
         main = have.get(main_role, next(iter(have.values())))
         write = {"main": main, "left": have.get("KICK_L", main),
                  "ghost": have.get("SNARE_GHOST", main),
@@ -119,7 +125,7 @@ def _runs(steps):
 
 
 def plan_stamp(notes, ppq, bar_grid, lanes, mode, *, kit_map=None,
-               note_names=None, map_name=None, seed=20260827):
+               note_names=None, map_name=None, seed=20260827, style=None):
     """Plan one stamp. Returns
         {"delete": [take index], "insert": [{ppq, end_ppq, pitch, velocity,
          channel}], "steps_per_bar", "before": {lane: cells},
@@ -160,7 +166,7 @@ def plan_stamp(notes, ppq, bar_grid, lanes, mode, *, kit_map=None,
             raise StampError(
                 f"lane '{lane}' has {len(cells)} cells; the range is "
                 f"{len(bar_grid)} bars of {steps} steps ({total})")
-        targets, write = _resolve(lane, notes, kit_map, fam, map_name)
+        targets, write = _resolve(lane, notes, kit_map, fam, map_name, style)
         for pitch in targets:
             if claimed.setdefault(pitch, lane) != lane:
                 raise StampError(
@@ -202,7 +208,7 @@ def plan_stamp(notes, ppq, bar_grid, lanes, mode, *, kit_map=None,
                         "added": len(add), "kept": sum(len(there[s]) for s in kept)}
 
     violations = _voice(notes, set(delete), new, ppq, bar_grid, kit_map,
-                        note_names, map_name, seed) if new else []
+                        note_names, map_name, seed, style) if new else []
     for n in new:
         del n["soft"]
     return {"delete": sorted(delete), "insert": new, "steps_per_bar": steps,
@@ -210,7 +216,8 @@ def plan_stamp(notes, ppq, bar_grid, lanes, mode, *, kit_map=None,
             "violations": violations, "range_ppq": (start, end)}
 
 
-def _voice(notes, deleted, new, ppq, bar_grid, kit_map, note_names, map_name, seed):
+def _voice(notes, deleted, new, ppq, bar_grid, kit_map, note_names, map_name, seed,
+           style=None):
     """Give the new notes velocity and micro-timing, in place."""
     rows = [dict(n, _new=None) for n in notes if n["index"] not in deleted]
     rows += [{"ppq": n["ppq"], "end_ppq": n["end_ppq"], "pitch": n["pitch"],
@@ -218,9 +225,12 @@ def _voice(notes, deleted, new, ppq, bar_grid, kit_map, note_names, map_name, se
     rows.sort(key=lambda r: (r["ppq"], r["pitch"]))
     for i, r in enumerate(rows):
         r["index"] = i                               # time order, as in a real take
+    first = bar_grid[0]
+    meter = (first["num"], first["denom"])
     plan = plan_humanize(rows, ppq, kit_map=kit_map, note_names=note_names,
-                         map_name=map_name, seed=seed,
-                         bar_ticks=bar_grid[0]["end_ppq"] - bar_grid[0]["ppq"])
+                         map_name=map_name, seed=seed, style=style,
+                         bar_ticks=first["end_ppq"] - first["ppq"],
+                         meter=None if meter == (4, 4) else meter)
     edits = {e["index"]: e for e in plan["edits"]}
     mine = {r["index"] for r in rows if r["_new"] is not None}
 
@@ -252,6 +262,11 @@ def _voice(notes, deleted, new, ppq, bar_grid, kit_map, note_names, map_name, se
             r["_new"]["end_ppq"] = max(r["_new"]["ppq"] + 1, e["new_end_ppq"])
 
     existing = {r["index"] for r in rows} - mine
+    if not _taste.drums(style)["no_repeat"]:
+        for r in rows:
+            if r["index"] in mine:
+                r["_new"]["velocity"] = int(max(1, min(127, vel[r["index"]])))
+        return []
     vel = goldenrule.enforce(rows, vel, bands, skip=existing)
     # enforce() separates a note from the hit BEFORE it. A new note can also
     # collide with one of David's hits AFTER it, and his does not move, so

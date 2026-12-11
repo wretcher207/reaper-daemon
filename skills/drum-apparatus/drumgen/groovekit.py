@@ -18,7 +18,10 @@ feel/render modules):
 
 import math
 import random
+from fractions import Fraction
 
+from . import meter as _meter
+from . import taste as _taste
 from .catalog import ROLE_FALLBACKS as _ROLE_FALLBACK_LISTS
 from .catalog import load_maps
 from .smf import write_smf
@@ -68,6 +71,11 @@ ROLE_LIMB = {
     "TOM_2": "left_hand",
     "TOM_3": "left_hand",
     "TOM_4": "left_hand",
+    "CLAP": "left_hand",
+    "SIDE_STICK": "left_hand",
+    "TAMBOURINE": "right_hand",
+    "SHAKER": "right_hand",
+    "COWBELL": "right_hand",
 }
 
 # Closed hihat needs the left foot on the pedal. If the left foot kicks anywhere
@@ -85,6 +93,13 @@ FEEL_CENTER = {
     "ppp": 30, "pp": 45, "p": 60, "mp": 72,
     "mf": 88, "f": 104, "ff": 117, "fff": 125,
 }
+
+# ---------------------------------------------------------------------------
+# Taste constants. These are the METAL style's values (styles/metal.json,
+# "drums"); render() and humanize read the ACTIVE style through drumgen.taste.
+# The names stay importable for older callers and are the fallback when
+# styles.py is not reachable.
+# ---------------------------------------------------------------------------
 
 # David keeps kicks punchy, not maxed — under ~114. General default, overridable
 # per render with params["kick_vel_max"].
@@ -179,6 +194,11 @@ LANE_ROLE = {
     "tom2": ("TOM_2", "plain"),
     "tom3": ("TOM_3", "plain"),
     "tom4": ("TOM_4", "plain"),
+    "clap": ("CLAP", "plain"),
+    "side_stick": ("SIDE_STICK", "plain"),
+    "tambourine": ("TAMBOURINE", "plain"),
+    "shaker": ("SHAKER", "plain"),
+    "cowbell": ("COWBELL", "plain"),
 }
 
 HAT_OPEN_VARS = ["HH_OPEN_1", "HH_OPEN_2", "HH_OPEN_3"]
@@ -199,6 +219,22 @@ class DSLError(ValueError):
     pass
 
 
+# Timing feels. human: the default micro-timing jitter. quantized: every hit
+# exactly on its (swung) step and no random velocity wobble, for drum-machine
+# parts; accents and the section dynamic still apply. laidback: human, with
+# the backbeat voices (snare, clap, side stick) sitting a little behind.
+TIMINGS = ("human", "quantized", "laidback")
+LAID_BACK_QN = 0.035          # ~20 ms at 100 BPM
+LAID_BACK_ROLES = ("SNARE", "CLAP", "SIDE_STICK")
+
+
+def _timing(value):
+    v = str(value).strip().lower()
+    if v not in TIMINGS:
+        raise DSLError(f"timing {value!r} must be one of {', '.join(TIMINGS)}")
+    return v
+
+
 def parse_dsl(text, default_map="GM Standard"):
     """Parse the step-grid DSL into a structured dict.
 
@@ -216,6 +252,12 @@ def parse_dsl(text, default_map="GM Standard"):
     `@map` is optional: it defaults to `default_map` ("GM Standard") when the
     DSL omits it, so a beat works out of the box on any GM-compatible kit. An
     explicit `@map` in the DSL always wins.
+
+    Each section also carries "meter" (num, den, groups), "swing" (50 =
+    straight), "swing_unit" (8 or 16) and "timing" ("human", "quantized" or
+    "laidback"). `@meter`, `@swing` and `@timing` set them for every section
+    that follows; the section attributes meter= / group= / swing= /
+    swing_unit= / timing= override one section.
     """
     tempo = None
     map_name = None
@@ -224,6 +266,15 @@ def parse_dsl(text, default_map="GM Standard"):
     sections = []
     cur = None
     cur_grid = None
+    # Defaults the header directives set for the sections after them.
+    feel_defaults = {"meter": _meter.DEFAULT, "swing": 50.0, "swing_unit": 8,
+                     "timing": "human"}
+
+    def _err(fn, *args):
+        try:
+            return fn(*args)
+        except _meter.MeterError as exc:
+            raise DSLError(str(exc)) from None
 
     for raw in text.splitlines():
         line = raw.strip()
@@ -234,7 +285,19 @@ def parse_dsl(text, default_map="GM Standard"):
             parts = line.split(None, 1)
             key = parts[0][1:].lower()
             val = parts[1].strip() if len(parts) > 1 else ""
-            if key == "tempo":
+            if key == "meter":
+                feel_defaults["meter"] = _err(_meter.parse_meter, val)
+            elif key == "swing":
+                # @swing 66 | @swing 58 16 | @swing shuffle
+                bits = val.split()
+                if not 1 <= len(bits) <= 2:
+                    raise DSLError(f"@swing {val!r}: amount [8|16]")
+                feel_defaults["swing"] = _err(_meter.parse_swing, bits[0])
+                if len(bits) == 2:
+                    feel_defaults["swing_unit"] = _err(_meter.parse_unit, bits[1])
+            elif key == "timing":
+                feel_defaults["timing"] = _timing(val)
+            elif key == "tempo":
                 tempo = int(val)
                 # Out-of-range tempi used to surface as raw tracebacks (0 =
                 # ZeroDivisionError, negative = struct.error) or, below ~3.6
@@ -270,8 +333,22 @@ def parse_dsl(text, default_map="GM Standard"):
             feel = attrs.get("feel", "mf").lower()
             if feel not in FEEL_CENTER:
                 raise DSLError(f"unknown feel '{feel}' in [{name}]")
+            sec_meter = feel_defaults["meter"]
+            if "meter" in attrs:
+                sec_meter = _err(_meter.parse_meter, attrs["meter"])
+            if "group" in attrs:
+                sec_meter = sec_meter[:2] + (
+                    _err(_meter.parse_groups, attrs["group"], sec_meter[0]),)
+            swing = feel_defaults["swing"]
+            if "swing" in attrs:
+                swing = _err(_meter.parse_swing, attrs["swing"])
+            unit = feel_defaults["swing_unit"]
+            if "swing_unit" in attrs:
+                unit = _err(_meter.parse_unit, attrs["swing_unit"])
+            timing = _timing(attrs.get("timing", feel_defaults["timing"]))
             cur = {"name": name, "bars": bars, "feel": feel,
-                   "grid": None, "lanes": []}
+                   "grid": None, "lanes": [], "meter": sec_meter,
+                   "swing": swing, "swing_unit": unit, "timing": timing}
             cur_grid = None
             sections.append(cur)
             continue
@@ -353,13 +430,17 @@ def _tile(cells, total):
     return (cells * (total // len(cells) + 1))[:total]
 
 
-def _is_run_lane(grid, steps_fired):
+def _is_run_lane(grid, steps_fired, step_qn=None):
     """A RUN = >=6 consecutive hits on a lane at fast spacing.
 
-    Fast spacing = grid>=16 and the lane fires on consecutive (or 32nd) steps.
-    Any 32nd run qualifies. We detect the longest consecutive-step streak.
+    Fast spacing = a 16th or faster (grid>=16 in 4/4) and the lane fires on
+    consecutive (or 32nd) steps. Any 32nd run qualifies. We detect the longest
+    consecutive-step streak. step_qn (quarter notes per step) makes it
+    meter-aware; without it the grid is read as a 4/4 bar.
     """
-    if grid < 16:
+    if step_qn is None:
+        step_qn = 4.0 / grid
+    if step_qn > 0.25 + 1e-9:
         return False
     longest = 0
     cur = 0
@@ -421,19 +502,39 @@ def pull_apart(v, prev, lo, hi, gap=4):
     return v
 
 
+def soft_ceiling(v, hi, knee):
+    """Bend a velocity that runs past `hi - knee` smoothly toward `hi` instead
+    of clamping it flat. An accented downbeat at forte adds up past 127; a hard
+    clamp lands every one of them on exactly 127, which is the machine-gun
+    plateau. The knee keeps them near the top and still different."""
+    start = hi - knee
+    if knee <= 0 or v <= start:
+        return v
+    return start + knee * (1.0 - math.exp(-(v - start) / knee))
+
+
 def render(sections, params, rng):
     """Render parsed sections into MIDI events with full humanization.
 
-    params keys: tempo, ppq, map (name), humanize (0..100 amount).
+    params keys: tempo, ppq, map (name), humanize (0..100 amount), style
+    (a style name; default the active style), and per-render overrides of the
+    style's kick_vel_min / kick_vel_max / kick_run_band.
     Returns a list of {tick, pitch, vel, dur} suitable for write_smf.
     """
     ppq = params["ppq"]
     humanize = params.get("humanize", 20)
     drum_map = load_maps()[params["map"]]
-    profile = VOICE_PROFILE.get(params["map"], {})
-    kick_max = params.get("kick_vel_max", KICK_VEL_MAX)
-    kick_min = params.get("kick_vel_min", KICK_VEL_MIN)
-    run_lo, run_hi = params.get("kick_run_band", KICK_RUN_BAND)
+    style = _taste.drums(params.get("style"))
+    profile = style["voice_profiles"].get(params["map"], {})
+    kick_max = params.get("kick_vel_max", style["kick_vel_max"])
+    kick_min = params.get("kick_vel_min", style["kick_vel_min"])
+    run_band = params.get("kick_run_band", style["kick_run_band"])
+    role_curve = style["role_curve"]
+    shell_boost = style["cymbal_shell_boost"]
+    no_repeat = style["no_repeat"]
+    repeat_gap = style["no_repeat_render_gap"]
+    knee = style["soft_ceiling"]
+    left_foot = style["left_foot"]
 
     def pitch_for(role):
         r = role
@@ -505,8 +606,17 @@ def render(sections, params, rng):
         feel = sec["feel"]
         bars = sec["bars"]
         base_center = FEEL_CENTER[feel]
-        step_qn = 4.0 / grid  # quarter-notes per step in 4/4
-        steps_per_beat = grid / 4.0
+        meter = sec.get("meter", _meter.DEFAULT)
+        bar_len = _meter.bar_qn(meter)
+        step_qn = float(bar_len) / grid  # quarter-notes per step
+        pulses, group_starts = _meter.accents(meter)
+        pulses = set(pulses)
+        # Group starts that are not already the only pulses (5/4 = 3+2 lifts
+        # beat 4 a little over beats 2, 3 and 5).
+        secondary = group_starts - {0} if group_starts != pulses else set()
+        swing = sec.get("swing", 50.0)
+        swing_unit = sec.get("swing_unit", 8)
+        timing = sec.get("timing", "human")
 
         # left-foot bar detection: which bars have any left-foot kick.
         # A bar has a left kick if the kick lane alternates onto KICK_L within
@@ -530,13 +640,20 @@ def render(sections, params, rng):
         if kick_lane_idx is not None:
             _, full = lane_cells[kick_lane_idx]
             count = kick_alt_count
+            fast = step_qn <= 0.25 + 1e-9
             for gstep, c in enumerate(full):
                 if c != CELL_REST:
+                    if left_foot == "runs":
+                        # Only a fast run brings the left foot in, and each
+                        # run starts on the right.
+                        joined = fast and gstep > 0 and full[gstep - 1] != CELL_REST
+                        count = count + 1 if joined else 0
                     foot = "KICK_R" if count % 2 == 0 else "KICK_L"
                     kick_foot_at[gstep] = foot
                     if foot == "KICK_L":
                         bar_has_left[gstep // grid] = True
-                    count += 1
+                    if left_foot != "runs":
+                        count += 1
             kick_alt_count = count
         # explicit kick_l lanes also lift the pedal in their bar
         for lane, full in lane_cells:
@@ -560,7 +677,7 @@ def render(sections, params, rng):
             base_role = lane["role"]
 
             steps_fired = [g for g, c in enumerate(full) if c != CELL_REST]
-            run_active = _is_run_lane(grid, steps_fired)
+            run_active = _is_run_lane(grid, steps_fired, step_qn)
 
             # Precompute run grouping for fatigue: walk consecutive streaks.
             # We tag each fired step with (run_id, pos_in_run, run_len) for
@@ -605,9 +722,12 @@ def render(sections, params, rng):
                 # double-bass band, NOT the section's feel center — a foot on a
                 # beater does not ride the dynamic the way a hand does. The
                 # weak-foot drop below then separates left from right inside it.
+                # A style with no run band (neutral) lets run kicks follow the
+                # dynamic like any other hit.
                 if kind in ("kick", "kick_l") and run_meta.get(gstep, (0, 1))[1] >= 2:
-                    vel = float(run_hi)
-                    vel_floor = float(run_lo)
+                    if run_band is not None:
+                        vel = float(run_band[1])
+                        vel_floor = float(run_band[0])
                 elif kind == "snare":
                     if c == CELL_GHOST:
                         role = "SNARE_GHOST"
@@ -636,12 +756,16 @@ def render(sections, params, rng):
                     vel += 18 - 6  # slightly under an accent
 
                 # ----- (3) metrical weight -----
+                # Exact (Fraction) positions against the meter's pulses: in
+                # 4/4 that is the old every-quarter check, bit for bit.
                 if c != CELL_GHOST:  # ghosts stay quiet
-                    on_beat = abs(step_in_bar % steps_per_beat) < 1e-6
-                    if on_beat:
+                    at = Fraction(step_in_bar) * bar_len / grid
+                    if at in pulses:
                         vel += 6
                     if step_in_bar == 0:
                         vel += 10
+                    elif at in secondary:
+                        vel += 3        # 5/4's beat 4, 7/4's beat 5
 
                 # ----- (4) weak-foot kick drop (fast double-kick only) -----
                 # The off (left) foot lands 7-9 lower than the right, but ONLY in
@@ -653,10 +777,10 @@ def render(sections, params, rng):
                         vel -= rng.randint(7, 9)
 
                 # ----- (4b) cymbal physics -----
-                if role in HAT_CURVE:                          # hi-hat curve (#3)
-                    vel *= HAT_CURVE[role]
+                if role in role_curve:                         # hi-hat curve (#3)
+                    vel *= role_curve[role]
                 elif _is_cymbal(role) and gstep in shell_steps:  # cymbal+shell (#2)
-                    vel *= CYMBAL_SHELL_BOOST
+                    vel *= shell_boost
 
                 intents.append({
                     "gstep": gstep, "bar": bar_idx, "step_in_bar": step_in_bar,
@@ -687,8 +811,9 @@ def render(sections, params, rng):
                         it["vel"] += rng.gauss(0, 2.0)
 
             # ----- (6) gaussian jitter scaled by humanize -----
+            # (none on a quantized section: a drum machine does not wobble)
             jit = humanize / 100.0 * 14.0  # sigma scaling
-            for it in intents:
+            for it in (intents if timing != "quantized" else []):
                 if it["cell"] == CELL_GHOST:
                     it["vel"] += rng.gauss(0, jit * 0.4)
                 else:
@@ -724,8 +849,13 @@ def render(sections, params, rng):
             # golden rule sag it within the double-bass band, not out of it
             if it.get("_lo") is not None:
                 lo = max(lo, it["_lo"])
-            prev_v = prev_v_by_pitch.get(pitch)
-            v = pull_apart(it["vel"], prev_v, lo, hi)
+            # A style without the no-repeat rule (neutral) only clamps, under
+            # its soft ceiling.
+            v = it["vel"]
+            if knee:
+                v = soft_ceiling(v, hi, knee)
+            prev_v = prev_v_by_pitch.get(pitch) if no_repeat else None
+            v = pull_apart(v, prev_v, lo, hi, gap=repeat_gap)
             it["vel"] = v
             prev_v_by_pitch[pitch] = v
 
@@ -737,7 +867,16 @@ def render(sections, params, rng):
             pos_qn = cursor_qn + it["gstep"] * step_qn
             # unison lock key: nominal absolute step in 16th-units rounded
             step_key = round(pos_qn / step_qn)
-            off = sample_offset(abs_bar + it["bar"], (step_key,))
+            if swing != 50:
+                bar_start = cursor_qn + it["bar"] * float(bar_len)
+                pos_qn = bar_start + _meter.swing_qn(
+                    it["step_in_bar"] * step_qn, swing, swing_unit)
+            if timing == "quantized":
+                off = 0.0
+            else:
+                off = sample_offset(abs_bar + it["bar"], (step_key,))
+                if timing == "laidback" and it["role"].startswith(LAID_BACK_ROLES):
+                    off += LAID_BACK_QN * ppq
             tick = int(round(pos_qn * ppq)) + int(round(off))
             events.append({
                 "tick": max(0, tick),
@@ -746,7 +885,7 @@ def render(sections, params, rng):
                 "dur": dur_ticks,
             })
 
-        cursor_qn += bars * 4.0
+        cursor_qn += bars * float(bar_len)
         abs_bar += bars
 
     return events
@@ -769,7 +908,8 @@ def exposed_focal_hits(parsed, limit=8):
     for sec in parsed["sections"]:
         grid, bars = sec["grid"], sec["bars"]
         total = grid * bars
-        per_beat = max(1, grid // 4)
+        beats = len(_meter.accents(sec.get("meter", _meter.DEFAULT))[0])
+        per_beat = max(1, grid // beats)
         step_pop = {}                       # gstep -> how many lanes fire there
         lanes_full = []
         for lane in sec["lanes"]:
@@ -792,12 +932,32 @@ def exposed_focal_hits(parsed, limit=8):
     return warnings
 
 
-def build(text, seed=None, default_map="GM Standard"):
+def unmapped_lanes(parsed):
+    """Warnings for lanes whose role has no note on the map (and no fallback):
+    render() drops those hits, so say which."""
+    drum_map = load_maps()[parsed["map"]]
+    out = []
+    for sec in parsed["sections"]:
+        for lane in sec["lanes"]:
+            r, seen = lane["role"], set()
+            while r not in drum_map and r in ROLE_FALLBACKS and r not in seen:
+                seen.add(r)
+                r = ROLE_FALLBACKS[r]
+            if r not in drum_map:
+                msg = (f"lane '{lane['lane']}' has no note on map "
+                       f"'{parsed['map']}'; its hits were dropped")
+                if msg not in out:
+                    out.append(msg)
+    return out
+
+
+def build(text, seed=None, default_map="GM Standard", style=None):
     """Parse DSL text and render events. Returns (events, info_dict).
 
     Seed precedence: explicit `seed` arg > @seed in DSL > random.
     default_map is the kit used when the DSL omits `@map` (an explicit `@map`
-    in the DSL always wins).
+    in the DSL always wins). style names the taste preset (styles/<name>.json);
+    None uses the active style.
     """
     parsed = parse_dsl(text, default_map=default_map or "GM Standard")
     if seed is None:
@@ -810,9 +970,11 @@ def build(text, seed=None, default_map="GM Standard"):
         "ppq": parsed["ppq"],
         "map": parsed["map"],
         "humanize": 20,
+        "style": style,
     }
     events = render(parsed["sections"], params, rng)
-    total_bars = sum(s["bars"] for s in parsed["sections"])
+    secs = parsed["sections"]
+    total_bars = sum(s["bars"] for s in secs)
     info = {
         "tempo": parsed["tempo"],
         "ppq": parsed["ppq"],
@@ -820,14 +982,20 @@ def build(text, seed=None, default_map="GM Standard"):
         "seed": seed,
         "bars": total_bars,
         "notes": len(events),
-        "sections": [s["name"] for s in parsed["sections"]],
-        "warnings": exposed_focal_hits(parsed),
+        "sections": [s["name"] for s in secs],
+        "warnings": unmapped_lanes(parsed) + exposed_focal_hits(parsed),
+        "style": _taste.name(style),
+        "meters": [_meter.label(s["meter"]) for s in secs],
+        "length_qn": float(sum(s["bars"] * _meter.bar_qn(s["meter"]) for s in secs)),
     }
     return events, info
 
 
-def build_midi(text, seed=None, default_map="GM Standard"):
-    """Parse + render + serialize to MIDI bytes. Returns (bytes, info)."""
-    events, info = build(text, seed=seed, default_map=default_map)
-    data = write_smf(events, ppq=info["ppq"], tempo=info["tempo"])
+def build_midi(text, seed=None, default_map="GM Standard", style=None):
+    """Parse + render + serialize to MIDI bytes. Returns (bytes, info).
+    The file's time signature is the first section's meter."""
+    events, info = build(text, seed=seed, default_map=default_map, style=style)
+    first = _meter.parse_meter(info["meters"][0])
+    data = write_smf(events, ppq=info["ppq"], tempo=info["tempo"],
+                     meter=first[:2])
     return data, info

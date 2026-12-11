@@ -38,10 +38,13 @@ Positions. If he only moved velocities, this only moves velocities. Pass
 `timing=True` to let a learned pass nudge time as well, and only if the example
 region actually shows off-grid hits.
 
-Every plan ends in `goldenrule.enforce` and is checked with `goldenrule.violations`.
+Every plan ends in `goldenrule.enforce` and is checked with `goldenrule.violations`
+when the active style enforces the no-repeat rule (metal does; neutral does not).
+The shared anchors are the active style's family bands.
 """
 import random
 
+from . import taste as _taste
 from .goldenrule import enforce, violations
 from .humanize import (FAMILY_BAND, detect_fills, pitch_families,
                        CYMBAL_FAMILIES, SHELL_FAMILIES)
@@ -96,11 +99,13 @@ def find_example_boundary(notes, bar_ticks):
 
 
 def learn_profile(notes, ppq, *, kit_map=None, note_names=None,
-                  through_ppq=None, bar_ticks=None):
+                  through_ppq=None, bar_ticks=None, style=None):
     """Measure David's hand in the already-humanized region.
 
     Returns a profile dict consumed by `plan_follow`.
     """
+    taste = _taste.drums(style)
+    anchors = dict(FAMILY_BAND, **taste["family_band"])
     sixteenth = ppq / 4.0
     bar_ticks = bar_ticks or ppq * 4
     fam = pitch_families(kit_map, note_names)
@@ -128,8 +133,8 @@ def learn_profile(notes, ppq, *, kit_map=None, note_names=None,
     seen, deltas = set(), []
     for (f, _cls), vs in bands.items():
         seen.add(f)
-        if f in FAMILY_BAND:
-            deltas.append(sum(vs) / len(vs) - FAMILY_BAND[f][0])
+        if f in anchors:
+            deltas.append(sum(vs) / len(vs) - anchors[f][0])
     shift = round(sum(deltas) / len(deltas)) if deltas else 0
 
     fill_shape, fill_families = None, set()
@@ -152,6 +157,8 @@ def learn_profile(notes, ppq, *, kit_map=None, note_names=None,
         "bar_ticks": bar_ticks,
         "sixteenth": sixteenth,
         "moved_off_grid": any(n["ppq"] % (sixteenth / 2) for n in example),
+        "anchors": anchors,
+        "no_repeat": taste["no_repeat"],
     }
 
 
@@ -173,7 +180,8 @@ def _band_for(profile, family, cls, guessed):
     if same_family:
         return min(x[0] for x in same_family), max(x[1] for x in same_family)
     guessed.add(family)
-    c, lo, hi = FAMILY_BAND.get(family, FAMILY_BAND["other"])
+    anchors = profile.get("anchors", FAMILY_BAND)
+    c, lo, hi = anchors.get(family, anchors["other"])
     s = profile["shift"]
     width = 2
     return max(lo, c + s - width), min(hi, c + s + width)
@@ -230,8 +238,9 @@ def plan_follow(notes, ppq, profile, *, from_ppq, kit_map=None, note_names=None,
         bands_by_pitch[n["pitch"]] = (min(b[0], lo), max(b[1], hi))
         vel[n["index"]] = max(1, min(127, rng.randint(lo, hi)))
 
-    vel = enforce(ordered, vel, bands_by_pitch,
-                  skip={n["index"] for n in ordered if n["ppq"] < from_ppq})
+    if profile.get("no_repeat", True):
+        vel = enforce(ordered, vel, bands_by_pitch,
+                      skip={n["index"] for n in ordered if n["ppq"] < from_ppq})
     left = violations(ordered, vel)
 
     edits = [{"index": n["index"], "velocity": vel[n["index"]]}

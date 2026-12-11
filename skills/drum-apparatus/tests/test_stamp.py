@@ -206,7 +206,7 @@ def test_a_hit_humanized_ahead_of_the_downbeat_belongs_to_the_range():
 
 @pytest.mark.parametrize("lanes, mode, needle", [
     ({"kick": "x..."}, "replace", "4 cells"),
-    ({"cowbell": PHRASE}, "replace", "unknown lane"),
+    ({"didgeridoo": PHRASE}, "replace", "unknown lane"),
     ({"kick": PHRASE}, "smash", "mode must be"),
     ({}, "replace", "no lanes"),
     ({"crash": PHRASE, "crash_r": PHRASE}, "replace", "same note"),

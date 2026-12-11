@@ -1,8 +1,18 @@
 """Tests for drumgen.humanize: the after-the-fact humanize pass."""
+import pytest
+
 from drumgen.catalog import load_maps
 from drumgen.groovekit import VOICE_PROFILE
 from drumgen.humanize import (plan_humanize, pitch_families, detect_fills,
                               ROLE_FAMILY, FAMILY_BAND)
+
+
+@pytest.fixture(autouse=True)
+def _metal_style(monkeypatch):
+    """These tests pin the owner's taste (tight Monarch bands, kick floor and
+    ceiling, the no-repeat rule): styles/metal.json."""
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+
 
 PPQ = 960
 BAR = PPQ * 4
