@@ -1,5 +1,5 @@
 -- @description Reaper Daemon (REAPER agent file bridge)
--- @version 3.24.0
+-- @version 3.25.0
 -- @author Dead Pixel Design
 -- @provides
 --   json.lua
@@ -19,6 +19,7 @@
 --   root (where inbox/ and outbox/ are created on first run) is the folder one
 --   level up from this script. Point your agent there.
 -- @changelog
+--   3.25.0: save_fx_chain writes only .RfxChain files; run_action gates save, render, bounce and freeze actions.
 --   3.24.0: set_fx_file loads a sample into ReaSamplOmatic5000; stamp_notes and a bar grid on get_midi_notes for drum phrase stamping.
 --   3.23.1: The action, script and tempo-map commands move to tempo_and_actions.lua. No behavior change.
 --   3.23.0: Action list search and run, Lua scripts behind their own gate, tempo and time-signature markers at a bar.

@@ -119,9 +119,10 @@ what the measurements do and do not prove.
 | Routing | read sends and receives, create sends, toggle master feed |
 | FX | add, remove, bypass, reorder, set parameters, write automation, save chains |
 | Markers, regions, media items | full read and write |
-| MIDI | insert MIDI files, plus a drum DSL with humanization |
+| MIDI | insert MIDI files, plus a drum DSL with humanization, odd meters, swing and 89 stock grooves from rock to jazz |
 | Transcription | turn an audio item into drum MIDI with an optional local analysis runtime |
-| Guitar and bass | `shred` renders a humanized riff, `band` cuts a whole rhythm section |
+| Guitar and bass | `shred` renders a humanized riff in any key, mode or meter, strumming real chords from a chart; `band` cuts a whole rhythm section; any sampled library through a guided setup |
+| Keys, pads and strings | `keys` turns a chord chart into pads, comping, arpeggios, organ, piano or a five-part string section |
 | Discovery | `scan_fx` dumps every plugin and parameter; `discover_drum_map` reads any kit's note map |
 | Verify | measure loudness, spectrum and dynamics before and after a mix move |
 | Actions and scripts | search and run anything in REAPER's action list; run Lua by source or path, behind its own switch |
@@ -161,7 +162,8 @@ Claude Code session that always knows which track you have selected.
 | [Composing workflow](docs/composing-workflow.md) | writing full songs with sampled instruments: measure, articulate, vary cymbals, verify |
 | [Drum workshop](docs/drum-workshop.md) | separate composition briefs, MIDI comparisons, scoped audition feedback |
 | [Drum transcription](docs/transcription.md) | audio to MIDI, background jobs, kit mapping |
-| [Guitar and bass](docs/guitar-bass.md) | `shred` and `band` |
+| [Guitar and bass](docs/guitar-bass.md) | `shred` and `band`, keys and chord charts, your own library |
+| [Keys, pads and strings](docs/keys.md) | chord charts, voicings, patterns, string sections |
 | [Mix recipes](docs/mix-recipes.md) | capture, compare and rebuild a mix setup |
 | [Verify](docs/verify.md) | closed-loop mix moves with measured proof |
 | [Protocol](docs/protocol.md) | the file wire format |

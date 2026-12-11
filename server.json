@@ -3,7 +3,7 @@
   "name": "io.github.wretcher207/reaper-daemon",
   "title": "Reaper Daemon",
   "description": "REAPER MCP server: let Claude read your session, set FX, write automation and measure mix moves.",
-  "version": "3.24.0",
+  "version": "3.25.0",
   "websiteUrl": "https://www.deadpixeldesign.com/workflows/reaper-daemon/",
   "repository": {
     "url": "https://github.com/wretcher207/reaper-daemon",
@@ -12,9 +12,9 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/wretcher207/reaper-daemon/releases/download/v3.24.0/reaper-daemon.mcpb",
-      "version": "3.24.0",
-      "fileSha256": "65ce9575cc3e656491dfd1de7d4bdc77b5be29ec1f046df42d3c52d537796f33",
+      "identifier": "https://github.com/wretcher207/reaper-daemon/releases/download/v3.25.0/reaper-daemon.mcpb",
+      "version": "3.25.0",
+      "fileSha256": "848615128153a8ecf8b1434307f41aa6d6514dffcd6741bec12089308bf7f1d3",
       "transport": {
         "type": "stdio"
       }
