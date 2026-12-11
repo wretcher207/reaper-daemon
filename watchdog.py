@@ -312,8 +312,14 @@ def check(bridge_root, *, launch=False, dismiss_dialogs=False, sweep=True,
     report = {"checked_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
               "actions": [], "problems": []}
     running = reaperd.reaper_running() if running is None else running
-    report["reaper_running"] = running
     state = bridge_state(bridge_root, now)
+    # Linux reports "no reaper process found" as unknown (None), because the
+    # heartbeat is the authority there. With --launch that meant a closed
+    # REAPER was never started. Unknown plus a dead heartbeat counts as closed.
+    if (running is None and launch and platform.system() == "Linux"
+            and state["state"] in ("stale", "missing")):
+        running = False
+    report["reaper_running"] = running
     if running is False and state["state"] in ("connected", "busy"):
         # The file outlives the process by up to FRESH_SECS; a heartbeat
         # from a REAPER that is no longer running is not a live bridge.

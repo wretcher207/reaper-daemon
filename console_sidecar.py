@@ -1021,6 +1021,11 @@ def build_argv(claude_path, root, config, session_id=None, resume_id=None,
       --disallowedTools AskUserQuestion because that one call falls through
       even under bypassPermissions and would hang forever waiting for a human
       who is looking at a DAW, not a terminal.
+      --tools Read,Glob,Grep is an ALLOW-list of built-ins (checked on the CLI
+      2026-12-11: without it the session held Bash, PowerShell, Write, Edit,
+      WebSearch, RemoteTrigger and 23 more). Track, FX and marker names reach
+      the prompt, so a project from someone else must not be able to talk the
+      session into a shell. The REAPER MCP tools are unaffected.
       --max-budget-usd is a BACKSTOP only, set above our own cap: it overshoots
       by one turn and then latches the session into uselessness.
     """
@@ -1040,6 +1045,7 @@ def build_argv(claude_path, root, config, session_id=None, resume_id=None,
              "--effort", str(config.get("effort") or "medium"),
              "--permission-mode", "bypassPermissions",
              "--disallowedTools", "AskUserQuestion",
+             "--tools", "Read,Glob,Grep",
              "--add-dir", root,
              "--mcp-config", mcp_config_json(root, python_path or sys.executable)]
     if contract_path:
@@ -1051,7 +1057,7 @@ def build_argv(claude_path, root, config, session_id=None, resume_id=None,
 
 
 def child_env(root, base=None):
-    """ENABLE_TOOL_SEARCH=0 inlines all 21 MCP schemas. Without it the CLI
+    """ENABLE_TOOL_SEARCH=0 inlines all the MCP schemas. Without it the CLI
     defers tool schemas above ~50 tools and the model burns a whole turn on
     ToolSearch before it can reach a REAPER tool. Correct for a persistent
     session (the schema cost is paid once and amortized), wrong for one-shots."""
