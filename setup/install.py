@@ -74,7 +74,20 @@ def block_text(bridge_dir):
         '  local bridge_file = BRIDGE_DIR .. "/reaper_agent_bridge.lua"\n'
         '  local repo_root = BRIDGE_DIR:match("^(.+)[/\\\\][^/\\\\]+$") or BRIDGE_DIR\n'
         '  local lockfile = repo_root .. "/logs/bridge.lock"\n'
+        '  local logfile = repo_root .. "/logs/startup.log"\n'
         "  local RENDER_LOCK_MAX_AGE = 6 * 3600\n"
+        "  local missing_logged = false\n"
+        "\n"
+        "  -- Startup diagnostics go to logs/startup.log, never to the ReaScript\n"
+        "  -- console: a normal \"bridge already running\" must not pop a window at\n"
+        "  -- REAPER launch.\n"
+        "  local function log_startup(message)\n"
+        '    local f = io.open(logfile, "ab")\n'
+        "    if f then\n"
+        '      f:write(os.date("!%Y-%m-%dT%H:%M:%SZ") .. " [agent-bridge] " .. message .. "\\n")\n'
+        "      f:close()\n"
+        "    end\n"
+        "  end\n"
         "\n"
         "  local function read_lock()\n"
         '    local f = io.open(lockfile, "r")\n'
@@ -97,17 +110,27 @@ def block_text(bridge_dir):
         "  end\n"
         "\n"
         "  local function load_bridge()\n"
-        '  local f = io.open(bridge_file, "r")\n'
-        "    if f then\n"
-        "      f:close()\n"
-        "      REAPER_AGENT_BRIDGE_DIR = BRIDGE_DIR\n"
-        "      local ok, err = pcall(dofile, bridge_file)\n"
-        "      if not ok then\n"
-        '        reaper.ShowConsoleMsg("[agent-bridge] startup load failed: " .. tostring(err) .. "\\n")\n'
+        '    local f = io.open(bridge_file, "r")\n'
+        "    if not f then\n"
+        "      if not missing_logged then\n"
+        "        missing_logged = true\n"
+        '        log_startup("startup: bridge NOT found at " .. bridge_file ..\n'
+        '          " -- repo moved/renamed? re-run setup/install.py from the bridge folder.")\n'
         "      end\n"
-        "    else\n"
-        '      reaper.ShowConsoleMsg("[agent-bridge] startup: bridge NOT found at " .. bridge_file ..\n'
-        '        " -- repo moved/renamed? re-run setup/install.py from the bridge folder.\\n")\n'
+        "      return\n"
+        "    end\n"
+        "    f:close()\n"
+        "    -- A fresh lock means a live bridge already owns this REAPER instance.\n"
+        "    -- Loading a second copy is expected to refuse with BRIDGE_ALREADY_RUNNING;\n"
+        "    -- that is normal, not an error, and must stay silent.\n"
+        "    if not lock_is_stale(read_lock(), os.time()) then return end\n"
+        "    REAPER_AGENT_BRIDGE_DIR = BRIDGE_DIR\n"
+        "    local ok, err = pcall(dofile, bridge_file)\n"
+        "    if not ok then\n"
+        "      local message = tostring(err)\n"
+        '      if not message:find("BRIDGE_ALREADY_RUNNING", 1, true) then\n'
+        '        log_startup("startup load failed: " .. message)\n'
+        "      end\n"
         "    end\n"
         "  end\n"
         "\n"
@@ -120,7 +143,6 @@ def block_text(bridge_dir):
         "    if now - watchdog_last >= watchdog_interval then\n"
         "      watchdog_last = now\n"
         "      if lock_is_stale(read_lock(), os.time()) then\n"
-        '        reaper.ShowConsoleMsg("[agent-bridge] watchdog: bridge stopped, restarting...\\n")\n'
         "        load_bridge()\n"
         "      end\n"
         "    end\n"
