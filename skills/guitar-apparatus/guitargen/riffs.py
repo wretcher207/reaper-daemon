@@ -19,15 +19,33 @@ keeps a part editable by eye the way the drum DSL's step grid is:
     r   root ring (single)  2   E+b2            t   E+tritone
     9   E+b9                j   E+maj7
 
+  chord chart:
+    *   play the chart's chord at this step (a real voicing, let ring)
+
 Let-ring / sustained / palm-muted-ring notes hold until the next onset (min two
 16ths); muted and accented notes are short and tight. Intervals are semitones
 above the low string root, so the whole part follows one `low_string` value. On a
 map with power chords (Argent), a ROOT accent/hold voices a power chord and a fast
 root chug stays single-note; melodic (non-root) notes and every mute_ring stay
 single. See perform.py.
+
+KEY (optional, `make_spec(..., key="A minor")`, `--key`, or an `@key` line):
+without one, every token keeps its fixed interval in the key of E, exactly as
+before. With one, the root is the key's tonic (the lowest playable note that
+SOUNDS it, unless --low-string says otherwise) and the melodic tokens become
+scale DEGREES of that key: m s M = 2nd, n 3 = 3rd, 4 a = 4th, f 5 = 5th,
+6 = 6th, k 7 = 7th (and the chord letters F G A B C D are power chords on
+degrees 2-7). The tritone tokens v and b and the cluster dyads stay chromatic.
+
+CHORD CHART (optional, `chords="Am | F | C G"`, `--chords`, or `@chords`
+lines): bars separated by "|", chords in a bar split it evenly, "." holds the
+previous chord, "%" repeats the previous bar, a short chart loops. Chord names
+are SOUNDING pitches. `*` cells play them; the bass follows each chord's root
+(or its slash bass). See harmony.py.
 """
 
 from .maps import get_map, BASS_MAPS
+from . import harmony
 from composer import artic
 
 # token -> (interval semitones above low string, articulation[, dyad]).
@@ -84,8 +102,10 @@ _TOKENS = {
     "t": (0, "mute_ring", 6),       # E + tritone
     "9": (0, "mute_ring", 13),      # E + b9  (minor-2nd, octave up)
     "j": (0, "mute_ring", 11),      # E + maj7
+    # the chord chart's chord at this step, voiced for the map (harmony.py)
+    "*": (0, "chart_chord"),
 }
-_RING_ARTS = {"let_ring", "sustain", "mute_ring", "chord",
+_RING_ARTS = {"let_ring", "sustain", "mute_ring", "chord", "chart_chord",
               "pinch", "rake", "tremolo", "nat_harm", "art_harm", "tapping"}
 # A ghost is a dead click. Staccato and choke are short on purpose.
 _SHORT_ARTS = {"ghost", "staccato", "choke"}
@@ -174,10 +194,58 @@ def parse_bars(bars, steps_per_bar=16):
     return raw
 
 
-def make_spec(bars, map_name, *, ppq=480, steps_per_bar=16, **extra):
+def read_riff_text(text):
+    """A riff file's text -> (bars, {"key": str, "chords": str}).
+
+    One bar per line; blank lines and `#` comments are skipped. Two optional
+    directive lines: `@key A minor` and `@chords Am | F | C G` (several @chords
+    lines join into one chart, in order).
+    """
+    bars, key, chords = [], None, []
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("@"):
+            word, _, rest = s[1:].partition(" ")
+            if word == "key":
+                key = rest.strip()
+            elif word == "chords":
+                chords.append(rest.strip())
+            else:
+                raise ValueError(f"unknown riff directive @{word} (use @key or @chords)")
+            continue
+        bars.append(s)
+    out = {}
+    if key:
+        out["key"] = key
+    if chords:
+        out["chords"] = " | ".join(chords)
+    return bars, out
+
+
+def make_spec(bars, map_name, *, ppq=480, steps_per_bar=16, key=None, chords=None,
+              **extra):
+    """Bars -> a riff spec. `key` ("A minor") turns the melodic tokens into
+    scale degrees and roots the riff on the tonic; `chords` ("Am | F | C G")
+    is the chart that `*` cells and the bass follow. Without either the spec is
+    exactly what it always was."""
     hits = parse_bars(bars, steps_per_bar)
     spec = {"ppq": ppq, "steps_per_bar": steps_per_bar,
             "bars": len(bars), "map": map_name, "hits": hits}
+    if key:
+        tonic, mode, scale = artic.parse_key(key)
+        for h in hits:
+            h["interval"] = harmony.degree_interval(h["interval"], scale)
+        gm = get_map(map_name)
+        spec["key"] = key
+        spec["low_string_override"] = artic.key_root(gm["instrument"], tonic,
+                                                     floor=gm["floor"])
+    if chords:
+        spec["chords"] = harmony.parse_chart(chords, len(bars), steps_per_bar)
+    elif any(h["art"] == "chart_chord" for h in hits):
+        raise ValueError("`*` plays the chord chart, but there is no chart "
+                         "(pass chords=, --chords, or an @chords line)")
     spec.update(extra)
     return spec
 
@@ -194,30 +262,37 @@ def bass_from_guitar(spec, bass_map=None):
     """
     art_map = {"accent": "accent", "let_ring": "sustain", "ghost": "ghost",
                "mute": "mute", "sustain": "sustain", "mute_ring": "sustain",
-               "chord": "sustain"}
+               "chord": "sustain", "chart_chord": "sustain"}
     gm = get_map(spec["map"])
     if spec["map"] in BASS_MAPS and not bass_map:
         name = spec["map"]
     else:
-        name = bass_map or gm.get("bass_map", "nolly_e")
+        name = bass_map or gm.get("bass_map", "plain-bass")
     bm = get_map(name)
-    if spec.get("low_string_override") == 0:
+    probe = spec.get("low_string_override") == 0
+    guitar_root = int(spec.get("low_string_override", gm["low_string"]))
+    if probe:
         bass_root = bm["low_string"]
     else:
-        guitar_root = int(spec.get("low_string_override", gm["low_string"]))
         bass_root = artic.matched_bass_root(
             guitar_root, bm.get("instrument", "nolly"),
             guitar=gm.get("instrument", "argent"),
             floor=bm.get("floor"), top=bm.get("top"))
-    umansky = bm.get("engine") == "umansky"
+    # A keyswitched bass (Umansky) keeps the riff's articulations and slides.
+    umansky = bm.get("engine") == "keyswitch_bass"
+    chart = None if probe else spec.get("chords")
+    root_pc = (guitar_root + int(gm.get("pitch_offset", 0))) % 12   # sounding
     hits = []
     for h in spec["hits"]:
         # A CHORD token names a harmony, so the bass takes that chord's root and
         # the line follows the progression. Everything else is melody over the
         # key's root, and the bass holds the low end under it (interval 0) rather
         # than doubling the tune. Riffs with no chord tokens behave exactly as
-        # before: every hit collapses to the root.
+        # before: every hit collapses to the root. With a chord chart, every
+        # other hit takes the chart chord's root (or its slash bass).
         interval = h["interval"] if h.get("art") == "chord" else 0
+        if chart and h.get("art") != "chord":
+            interval = (harmony.chord_at(chart, h["step"])["bass_pc"] - root_pc) % 12
         art = h["art"] if umansky else art_map.get(h["art"], "mute")
         hit = {"step": h["step"], "interval": interval, "art": art,
                "len_steps": h.get("len_steps", 1), "hold": h.get("hold", False)}
