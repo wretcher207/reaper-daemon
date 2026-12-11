@@ -6,6 +6,18 @@
       <metadata>
         <link rel="website" href="https://github.com/wretcher207/reaper-daemon">Reaper Daemon on GitHub</link>
       </metadata>
+      <version name="3.25.0" author="Dead Pixel Design" time="2026-12-11T21:27:27Z">
+        <changelog><![CDATA[Adds styles. The house rules the daemon started with (the mandatory composing workflow, drum velocity bands, Argent, Nolly and RS Monarch as defaults) are now an opt-in style called metal, and everyone else gets neutral, with no forced workflow, no default tracks or instruments and natural velocity ranges. Also new are 39 stock drum grooves, a keys writer that turns a chord chart into parts, riffs in any key, mode or odd meter, and tighter limits on save_fx_chain and run_action. Installs that relied on the Argent and Monarch defaults for band, cut_band or insert_riff now get NO_DEFAULT until they name their tracks and maps or run reaperd.py style metal.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/bridge/reaper_agent_bridge.lua</source>
+        <source file="json.lua">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/bridge/json.lua</source>
+        <source file="automation.lua">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/bridge/automation.lua</source>
+        <source file="tempo_and_actions.lua">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/bridge/tempo_and_actions.lua</source>
+        <source file="../skills/arrangement-midi/SKILL.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/skills/arrangement-midi/SKILL.md</source>
+        <source file="../skills/arrangement-midi/references/midi-plan.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/skills/arrangement-midi/references/midi-plan.md</source>
+        <source file="../skills/arrangement-midi/scripts/midi_plan.py">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/skills/arrangement-midi/scripts/midi_plan.py</source>
+        <source file="../skills/drum-humanize/SKILL.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/skills/drum-humanize/SKILL.md</source>
+        <source file="../skills/drum-humanize/references/planning.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/skills/drum-humanize/references/planning.md</source>
+      </version>
       <version name="3.24.0" author="Dead Pixel Design" time="2026-12-11T16:43:51Z">
         <changelog><![CDATA[New set_fx_file command loads an audio file into ReaSamplOmatic5000 and reads the applied path back. New stamp_notes command and an optional bar grid on get_midi_notes let the repository CLI and MCP write a counted drum phrase like 3+3+5+5 onto bars of an existing take, previewing unless asked to apply. Repository installs: re-run setup/install.py so REAPER stays quiet at launch when the bridge is already running; startup problems go to logs/startup.log.]]></changelog>
         <source main="main">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.24.0/bridge/reaper_agent_bridge.lua</source>
