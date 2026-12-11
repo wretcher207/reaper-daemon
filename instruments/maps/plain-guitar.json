@@ -1,0 +1,32 @@
+{
+  "name": "plain-guitar",
+  "role": "guitar",
+  "library": "Any guitar sampler played as plain notes (no keyswitches), standard tuning",
+  "range": [40, 88],
+  "root": 40,
+  "strings": [["E", 40], ["A", 45], ["D", 50], ["G", 55], ["B", 59], ["E", 64]],
+  "frets": 24,
+  "pitch_offset": 0,
+  "label_offset": 0,
+  "pitch_offset_unverified": true,
+  "keyswitches": {},
+  "slide": null,
+  "legato": null,
+  "palm_mute": null,
+  "tags": {
+    "sus": {"key": null, "length": "ring", "band": [82, 112]},
+    "lr":  {"key": null, "length": "ring", "band": [90, 114]},
+    "f":   {"key": null, "length": "full", "band": [86, 114]},
+    "st":  {"key": null, "length": "short", "band": [90, 118]},
+    "lg":  {"key": null, "length": "legato", "band": [80, 104]},
+    "sl":  {"key": null, "length": "slide", "band": [90, 112]}
+  },
+  "riff_maps": {
+    "plain-guitar": {"bass_map": "plain-bass"}
+  },
+  "notes": [
+    "A starting point, not a measured library: six strings E2 A2 D3 G3 B3 E4 (MIDI 40-64), 24 frets, concert pitch assumed.",
+    "No keyswitches, so there is no palm mute: a chug is a held note at chug velocity. Power-chord cells are written out as root, fifth and octave.",
+    "pitch_offset 0 is UNVERIFIED. Measure the patch (composer.measure) and save your own copy with skills/instrument-setup."
+  ]
+}

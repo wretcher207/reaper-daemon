@@ -1,0 +1,33 @@
+{
+  "name": "nolly",
+  "role": "bass",
+  "library": "GGD Nolly Bass (Dingwall NG2 6-string)",
+  "range": [28, 79],
+  "root_match": "argent",
+  "pitch_offset": 0,
+  "label_offset": 0,
+  "pitch_offset_unverified": true,
+  "keyswitches": {},
+  "slide": null,
+  "legato": null,
+  "palm_mute": null,
+  "tags": {
+    "f":  {"key": null, "length": "full", "band": [88, 116]},
+    "fs": {"key": null, "length": "short", "band": [84, 110]},
+    "lr": {"key": null, "length": "ring", "band": [92, 116]}
+  },
+  "riff_maps": {
+    "nolly_e": {"low_string": {"match": "argent", "guitar_root": 28}},
+    "nolly_csharp": {"low_string": {"match": "argent", "guitar_root": 25}}
+  },
+  "notes": [
+    "Pick-based with an intelligent alternate-picking system; no slaps, taps, bends, pops or slides. Driven as plain notes.",
+    "Range MIDI 28-79 (E0-G4 in Kontakt naming). Floor is 28: it does not sound below that (a first attempt at 21 was silent).",
+    "pitch_offset 0 is UNVERIFIED: nothing has been FFT-measured on this library. Measure it with composer.measure before trusting it.",
+    "The root is derived from Argent's sounding pitch (root_match) and folded up into this range: Argent 28 sounds C#1, below the floor, so the Nolly takes C# an octave up (37)."
+  ],
+  "sources": [
+    "https://ggd.co/products/the-nolly-bass-library",
+    "https://www.sweetwater.com/store/detail/GGDNollyBass--getgood-drums-the-nolly-bass-library"
+  ]
+}

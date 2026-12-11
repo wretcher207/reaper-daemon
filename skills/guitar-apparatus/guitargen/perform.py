@@ -6,20 +6,25 @@ off the grid. What a drummer's metric accents are, a guitarist's are too —
 downbeats and the syncopated pushes land harder; ghosted chugs sit back; a
 let-ring opens up. On top of that, two things specific to a virtual guitar:
 
-  * **Articulation keyswitches.** Argent picks sustain / mute / rake / pinch /
-    power-chord from `composer.artic`. Mute depth is the played note's velocity
-    (pm1–pm5). The mod wheel is only for maps that set `modwheel_mute`.
+  * **Articulation keyswitches.** A keyswitched map (Argent) picks sustain /
+    mute / rake / pinch / power-chord from its instrument file. Mute depth is
+    the played note's velocity (pm1–pm5). A plain map sends no keyswitches. The
+    mod wheel is only for maps that set `modwheel_mute`.
   * **Double-tracking width.** argent-l and argent-r play the *same* riff with
     *different* seeds. Two independently-humanized takes is exactly how a real
     double-tracked rhythm gets its width — not a stereo copy, two performances.
 
 A riff spec is a plain dict (see riffs.py). Pure and deterministic:
-same (spec, map, seed) -> same events.
+same (spec, map, seed, style) -> same events. Taste (velocity bands of the
+open articulations, the default chug depth, the 12 ms / 3 ms rules) comes from
+the active style's "guitar" section; the tables below are the metal values.
 """
 import random
+import sys
 from dataclasses import dataclass
 
-from .maps import get_map, MODWHEEL, KS_NOTES, UMANSKY_KS_NOTES
+from .maps import get_map, MODWHEEL
+from . import harmony
 from composer import artic
 
 
@@ -40,6 +45,7 @@ class _Planned:
     slide: bool = False   # authored `~`: slide INTO this note
     slurred: bool = False  # the previous note is held through this attack
     opens_legato: bool = False  # this note is held across the next attack
+    extra: tuple = ()  # the other notes of a voiced chord, low to high
 
 def _pm(depth):
     """(center, lo, hi) for one Argent palm-mute layer. Splits are UNVERIFIED."""
@@ -74,6 +80,7 @@ ART_VEL = {
     "nat_harm": (100, 90, 112),
     "art_harm": (100, 90, 112),
     "tapping":  (96, 85, 110),
+    "chart_chord": (112, 100, 127),
 }
 
 # Which keyswitch SLOT the instrument should be in for a given hit. Argent mutes
@@ -101,12 +108,13 @@ _MUTE_HOLD_ARTS = _PM_ARTS | {"accent"}
 
 
 def engine_for(gm, is_bass):
+    """keyswitch (guitar), keyswitch_bass, or plain."""
     engine = gm.get("engine")
     if engine:
         return engine
     if is_bass:
         return "plain"
-    return "argent" if gm.get("ks_notes") else "plain"
+    return "keyswitch" if gm.get("ks_notes") else "plain"
 
 
 # Riff arts -> Umansky keyswitch slot. Finger (0) is the default and is re-sent
@@ -165,7 +173,7 @@ ART_LEN = {
     "mute_ring": 1.0, "chord": 1.0,
     "pm1": 0.95, "pm2": 0.95, "pm3": 0.95, "pm4": 0.95, "pm5": 0.95,
     "pinch": 1.0, "rake": 1.0, "tremolo": 1.0, "nat_harm": 1.0, "art_harm": 1.0,
-    "staccato": 0.55, "choke": 0.45, "tapping": 1.0,
+    "staccato": 0.55, "choke": 0.45, "tapping": 1.0, "chart_chord": 1.0,
 }
 
 NO_REPEAT_GAP = 4        # successive same-pitch chugs differ by at least this
@@ -190,14 +198,53 @@ def _clamp(v, lo, hi):
     return int(round(max(lo, min(hi, v))))
 
 
-def _clamp_art(art, vel):
+def _clamp_art(art, vel, table=None):
     """Keep a velocity inside that articulation's band.
 
     A slur or a dyad drops the velocity. On a palm-mute layer the drop must
     not cross into the next pm band.
     """
-    _center, lo, hi = ART_VEL.get(art, ART_VEL["mute"])
+    table = table or ART_VEL
+    _center, lo, hi = table.get(art, table["mute"])
     return _clamp(vel, lo, hi)
+
+
+def _style():
+    """The active style's guitar section ({} when styles.py is missing)."""
+    try:
+        if str(artic.REPO) not in sys.path:
+            sys.path.insert(0, str(artic.REPO))
+        import styles
+    except ImportError:
+        return {}
+    return styles.section("guitar")
+
+
+def art_vel(gm, style=None):
+    """ART_VEL for one map under one style.
+
+    Palm-mute layers come from the map's own bands (Argent's when the map has
+    none, as before). ghost = the most muted layer, mute_ring = the least, the
+    default chug (`x`) = the style's default_chug. Style art_vel entries
+    replace the open-articulation bands.
+    """
+    style = _style() if style is None else style
+    table = dict(ART_VEL)
+    bands = artic.instrument_spec(gm["instrument"])["pm"] or artic.PM_DEPTH
+
+    def pm(depth):
+        lo, hi = bands[depth]
+        return ((lo + hi) // 2, lo, hi)
+    for d in bands:
+        table[f"pm{d}"] = pm(d)
+    table["ghost"] = pm(min(bands))
+    table["mute_ring"] = pm(max(bands))
+    chug = str(style.get("default_chug", f"pm{max(bands)}"))
+    depth = int(chug[2:]) if chug.startswith("pm") and chug[2:].isdigit() else max(bands)
+    table["mute"] = pm(min(max(bands), max(min(bands), depth)))
+    for art, band in (style.get("art_vel") or {}).items():
+        table[art] = tuple(int(x) for x in band)
+    return table
 
 
 def _occupied_steps(hits):
@@ -210,6 +257,8 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
     events: smf event dicts (notes + cc). info: counts for the summary line.
     """
     gm = get_map(map_name)
+    style = _style()
+    vel_table = art_vel(gm, style)
     ppq = int(spec.get("ppq", 480))
     steps_per_bar = int(spec.get("steps_per_bar", 16))
     step_ticks = (ppq * 4) // steps_per_bar          # 16th grid -> ppq/4
@@ -230,6 +279,9 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
     ks_notes = gm.get("ks_notes") or {}
     modwheel_mute = bool(gm.get("modwheel_mute"))
     power_chords = bool(gm.get("power_chords"))
+    engine = engine_for(gm, is_bass)
+    guitar_voicing = not is_bass and gm.get("role", "guitar") == "guitar"
+    prev_voicing = None
 
     # ---- pass 1: per-hit velocity from the deterministic contour -------------
     phrase_steps = steps_per_bar * max(1, int(spec.get("phrase_bars", 4)))
@@ -240,8 +292,28 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         interval = int(h.get("interval", 0))
         pitch = low + interval
         base_tick = step * step_ticks
+        extra = ()
+        pc5 = False
 
-        c, lo, hi = ART_VEL.get(art, ART_VEL["mute"])
+        # A chart chord (`*`) plays the chord sounding at this step: a real
+        # voicing, or the library's own power chord for a 5 chord.
+        if art == "chart_chord" and guitar_voicing:
+            chord = harmony.chord_at(spec.get("chords"), step)
+            if chord is None:
+                raise ValueError("a `*` cell plays the chord chart, but the riff has "
+                                 "no chords (pass --chords or an @chords line)")
+            pc5 = chord["quality"] == "5" and power_chords
+            if pc5:
+                pitch = harmony.fold((chord["root_pc"] - gm["pitch_offset"]) % 12, low)
+            else:
+                voicing = harmony.voice(chord, dict(gm, low_string=low), prev_voicing)
+                prev_voicing = voicing
+                pitch, extra = voicing[0], tuple(voicing[1:])
+        elif art == "chord" and guitar_voicing and not power_chords:
+            # No power-chord keyswitch: write the fifth and octave out.
+            extra = tuple(p for p in (pitch + 7, pitch + 12) if p <= gm.get("top", 127))
+
+        c, lo, hi = vel_table.get(art, vel_table["mute"])
         v = float(c)
         pos = step % steps_per_bar
         downbeat = (pos == 0)
@@ -281,10 +353,12 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         else:
             depth = _clamp(ART_MUTE.get(art, 100) + mrng.randint(-4, 4), 0, 127)
 
-        if engine_for(gm, is_bass) == "umansky":
+        if engine == "keyswitch_bass":
             ks_slot = _umansky_slot(art)
         elif is_bass or not gm.get("keyswitches", bool(ks_notes)):
             ks_slot = None
+        elif art == "chart_chord":
+            ks_slot = "pwr_sustain" if pc5 else "sustain"
         else:
             ks_slot = ks_slot_for(art, interval == 0, power_chords)
 
@@ -293,7 +367,7 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         frac = 1.0 if h.get("hold") else ART_LEN.get(art, 0.55)
         dur = max(1, int(round(int(h.get("len_steps", 1)) * step_ticks * frac)))
         planned.append(_Planned(h, base_tick, pitch, vel, art, depth, dur,
-                                ks_slot, slide=bool(h.get("slide"))))
+                                ks_slot, slide=bool(h.get("slide")), extra=extra))
 
     # ---- golden no-repeat: never the same velocity twice in a row on one pitch
     by_pitch = {}
@@ -306,7 +380,7 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
             # Each note stays inside ITS articulation's band. Using the first
             # hit's band pulled a later ghost up into a chug, or a chug down
             # into the scrape layer, whenever the two shared a pitch.
-            _, lo, hi = ART_VEL.get(p.art, ART_VEL["mute"])
+            _, lo, hi = vel_table.get(p.art, vel_table["mute"])
             v = _clamp(p.vel, lo, hi)
             if prev is not None and abs(v - prev) < NO_REPEAT_GAP:
                 mag = NO_REPEAT_GAP + (p.tick * 2654435761 + pitch) % 5   # 4..8
@@ -337,12 +411,15 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         p.tick = max(0, p.tick + int(round(tick_offset(p.tick) + tbias)))
 
     # ---- legato pass: hold ringing notes THROUGH the next attack ------------
-    # Lengths come from artic: a mute ends MUTE_HOLD_MS before the next pick,
-    # and every non-slur ends at least NONLEGATO_CLAMP_MS before the next onset.
-    # Both are absolute time, so they need the tempo the SMF will be played at.
+    # Lengths: a mute ends mute_hold_ms before the next pick, and every
+    # non-slur ends at least nonlegato_clamp_ms before the next onset (12 / 3
+    # by default, from the style). Both are absolute time, so they need the
+    # tempo the SMF will be played at.
     bpm = float(spec.get("tempo") or 120)
-    hold_ticks = artic.ms_to_ticks(artic.MUTE_HOLD_MS, bpm, ppq)
-    clamp_ticks = artic.ms_to_ticks(artic.NONLEGATO_CLAMP_MS, bpm, ppq)
+    hold_ms, clamp_ms = artic.length_rules()
+    hold_ticks = artic.ms_to_ticks(hold_ms, bpm, ppq)
+    clamp_ticks = artic.ms_to_ticks(clamp_ms, bpm, ppq)
+    strum_ticks = max(1, int(round(artic.ms_to_ticks(harmony.STRUM_MS, bpm, ppq))))
     legato = bool(gm.get("legato")) and not is_bass
     for i, p in enumerate(planned):
         nxt = planned[i + 1] if i + 1 < len(planned) else None
@@ -359,7 +436,7 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
             p.opens_legato = True
             nxt.slurred = True
             # a slurred note is fretted, not picked — it must not land like an attack
-            nxt.vel = _clamp_art(nxt.art, nxt.vel - SLUR_VEL_DROP)
+            nxt.vel = _clamp_art(nxt.art, nxt.vel - SLUR_VEL_DROP, vel_table)
         else:
             # Mutes hold until 12 ms before the next pick, but a chug before a
             # rest keeps its authored length (MUTE_CARRY) instead of filling
@@ -375,56 +452,61 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
     last_sig = None
     last_depth = None
     legato_on = None
-    engine = gm.get("engine")
+    legato_keys = "legato_on" in ks_notes and "legato_off" in ks_notes
+    slide_mode = gm.get("slide_mode")
     for p in planned:
         tick = p.tick
 
-        # Legato on (114) before a slur, legato off (115) on the next picked
-        # note. A phrase with no slurs leaves the library default alone.
-        if engine == "argent" and (p.opens_legato or p.slurred) and legato_on is not True:
+        # Legato on (Argent 114) before a slur, legato off (115) on the next
+        # picked note. A phrase with no slurs leaves the library default alone.
+        if legato_keys and (p.opens_legato or p.slurred) and legato_on is not True:
             ks_pitch, ks_vel = ks_notes["legato_on"]
             events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 4),
                            "pitch": ks_pitch, "vel": ks_vel,
                            "dur": KS_TICKS, "chan": 0})
             legato_on = True
-        elif engine == "argent" and legato_on is True and not (p.opens_legato or p.slurred):
+        elif legato_keys and legato_on is True and not (p.opens_legato or p.slurred):
             ks_pitch, ks_vel = ks_notes["legato_off"]
             events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 4),
                            "pitch": ks_pitch, "vel": ks_vel,
                            "dur": KS_TICKS, "chan": 0})
             legato_on = False
 
-        # slide INTO this note. Argent: slide KS just ahead of the attack.
-        # Umansky: force-string key, then the slide articulation. Both land
-        # before the note they govern.
-        if p.slide and engine == "argent" and "slide" in ks_notes:
+        # slide INTO this note. An into-next slide (Argent): the slide KS just
+        # ahead of the attack. A force-string slide (Umansky): force-string
+        # key, then the slide articulation. Both land before the note they
+        # govern.
+        force_slide = p.slide and slide_mode == "force_string"
+        if p.slide and slide_mode == "into_next" and "slide" in ks_notes:
             sl_pitch, sl_vel = ks_notes["slide"]
             events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 2),
                            "pitch": sl_pitch, "vel": sl_vel,
                            "dur": KS_TICKS, "chan": 0})
-        elif p.slide and engine == "umansky":
+        elif force_slide:
             events.append({"type": "note", "tick": max(0, tick - KS_LEAD - 2),
-                           "pitch": artic.force_string_for(p.pitch),
-                           "vel": artic.UMANSKY_FORCE_VEL,
+                           "pitch": artic.force_string_for(p.pitch, gm["instrument"]),
+                           "vel": gm.get("force_vel", 100),
                            "dur": KS_TICKS, "chan": 0})
-            sl_pitch, sl_vel = UMANSKY_KS_NOTES["slide"]
-            events.append({"type": "note", "tick": max(0, tick - KS_LEAD),
-                           "pitch": sl_pitch, "vel": sl_vel,
-                           "dur": KS_TICKS, "chan": 0})
-            last_sig = (sl_pitch, sl_vel)
+            if "slide" in ks_notes:
+                sl_pitch, sl_vel = ks_notes["slide"]
+                events.append({"type": "note", "tick": max(0, tick - KS_LEAD),
+                               "pitch": sl_pitch, "vel": sl_vel,
+                               "dur": KS_TICKS, "chan": 0})
+                last_sig = (sl_pitch, sl_vel)
 
         # articulation keyswitch. Resend when the pitch OR the velocity changes,
         # so sustain -> rake -> pinch (all MIDI 0) actually switches, and so
         # Umansky re-sends finger (0) after a ghost. A KS sits a few ticks
-        # before the note it governs.
-        if p.ks_slot is not None and p.ks_slot in ks_notes and not (
-                p.slide and engine == "umansky"):
+        # before the note it governs. A momentary key is held for the note.
+        if p.ks_slot is not None and p.ks_slot in ks_notes and not force_slide:
             ks_pitch, ks_vel = ks_notes[p.ks_slot]
             sig = (ks_pitch, ks_vel)
-            if sig != last_sig:
+            momentary = gm.get("keyswitch_mode") == "momentary"
+            if sig != last_sig or momentary:
                 events.append({"type": "note", "tick": max(0, tick - KS_LEAD),
                                "pitch": ks_pitch, "vel": ks_vel,
-                               "dur": KS_TICKS, "chan": 0})
+                               "dur": p.dur + KS_LEAD if momentary else KS_TICKS,
+                               "chan": 0})
                 last_sig = sig
 
         # mod-wheel ride only on maps that mute that way
@@ -436,10 +518,18 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
         events.append({"type": "note", "tick": tick, "pitch": p.pitch,
                        "vel": p.vel, "dur": p.dur, "chan": 0})
 
+        # the rest of a voiced chord: strummed low to high, a little softer
+        for k, xp in enumerate(p.extra, 1):
+            off = k * strum_ticks
+            events.append({"type": "note", "tick": tick + off, "pitch": xp,
+                           "vel": _clamp_art(p.art, p.vel - 2 * k, vel_table),
+                           "dur": max(1, p.dur - off), "chan": 0})
+
         dyad = p.hit.get("dyad")
         if dyad is not None:
             events.append({"type": "note", "tick": tick, "pitch": p.pitch + int(dyad),
-                           "vel": _clamp_art(p.art, p.vel - 6), "dur": p.dur, "chan": 0})
+                           "vel": _clamp_art(p.art, p.vel - 6, vel_table),
+                           "dur": p.dur, "chan": 0})
 
     n_cc = sum(1 for e in events if e["type"] == "cc")
     info = {

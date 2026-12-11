@@ -74,6 +74,8 @@ state/
 
 # Instrument library: this machine's saved sounds
 instruments/user.json
+# User guitar/bass articulation maps (skills/instrument-setup writes them)
+instruments/maps/user/
 # Song sheets are the user's songs, not repo content
 songs/
 dist/

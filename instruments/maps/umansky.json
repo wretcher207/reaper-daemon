@@ -1,0 +1,63 @@
+{
+  "name": "umansky",
+  "role": "bass",
+  "library": "Submission Audio Umansky Bass",
+  "range": [35, 84],
+  "manual_range": [24, 84],
+  "root_match": "argent",
+  "strings": [["B", 35], ["E", 40], ["A", 45], ["D", 50], ["G", 55]],
+  "pitch_offset": -12,
+  "label_offset": 0,
+  "pitch_offset_unverified": false,
+  "keyswitch_mode": "latch",
+  "keyswitch_mode_unverified": "latch vs momentary is a per-articulation user setting with no stated default [U p8-9]; the writers re-send the key on every articulation change, including back to finger (0), so latch is what they need",
+  "keyswitch_velocity": 100,
+  "keyswitches": {
+    "finger": 0, "index": 1, "middle": 2, "ghost": 3, "slap": 4,
+    "ghost_slap": 5, "pop": 6, "ghost_pop": 7, "harmonic": 8,
+    "hammer_pull": 9, "tapping": 10, "slide": 11, "dead_dbl_thumb": 12,
+    "thump": 13, "dbl_thumb": 14, "dbl_thumb_pop": 15, "fh_mute": 16
+  },
+  "force_string": {
+    "keys": {"C": 122, "G": 123, "D": 124, "A": 125, "E": 126, "B": 127},
+    "velocity": 100,
+    "unverified": "force-string key velocity is not stated; the STRING is the pitch. Which string the engine would pick on its own is also unverified"
+  },
+  "slide": {"mode": "force_string", "key": "slide"},
+  "legato": null,
+  "palm_mute": null,
+  "riff_slots": {
+    "finger": "finger", "ghost": "ghost", "slide": "slide", "fh_mute": "fh_mute",
+    "harmonic": "harmonic", "hammer_pull": "hammer_pull", "thump": "thump"
+  },
+  "tags": {
+    "f":   {"key": "finger", "length": "full", "band": [88, 116]},
+    "fs":  {"key": "finger", "length": "short", "band": [84, 110]},
+    "lr":  {"key": "finger", "length": "ring", "band": [92, 116]},
+    "gh":  {"key": "ghost", "length": "short", "band": [40, 70]},
+    "fhm": {"key": "fh_mute", "length": "short", "band": [70, 100]},
+    "sl":  {"key": "slide", "length": "slide", "band": [90, 112]},
+    "hp":  {"key": "hammer_pull", "length": "legato", "band": [80, 104]},
+    "hm":  {"key": "harmonic", "length": "ring", "band": [90, 112]},
+    "th":  {"key": "thump", "length": "full", "band": [96, 120]}
+  },
+  "riff_maps": {
+    "umansky_b": {"low_string": {"match": "argent", "guitar_root": 28}},
+    "umansky_csharp": {"low_string": {"match": "argent", "guitar_root": 25}}
+  },
+  "not_sent": {
+    "repeat": "key 23 repeats the last note"
+  },
+  "notes": [
+    "Keymap from the Umansky manual p8, Kontakt C-2 = MIDI 0.",
+    "Default tuning B0 E1 A1 D2 G2 (set on the Settings page, not a parameter) [U p8] [L]. The manual range is C0-C5 (24-84) [U p10]; the real floor in default tuning is 35. Lower notes need a retune (UNVERIFIED otherwise).",
+    "label_offset 0: MIDI 40 is labelled E1 and was MEASURED at 41.2 Hz, which is that E1. pitch_offset -12 is the same measurement against scientific MIDI (note 40 would be ~82 Hz). Do not 'correct' it by another octave.",
+    "Slides need a force-string key (122-127) at or before the note; a slide cannot land on an open string [U p9-10].",
+    "The root is derived from Argent's sounding pitch (root_match): Argent MIDI 28 sounds C#1, which is Umansky MIDI 37."
+  ],
+  "sources": [
+    "[U] Umansky Bass user manual (PDF in its Documentation folder), pp. 5, 8-11",
+    "[L] live plugin parameters read through the daemon",
+    "[M] probe render + FFT, 2026-10-21"
+  ]
+}

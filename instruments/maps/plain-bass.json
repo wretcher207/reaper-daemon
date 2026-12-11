@@ -1,0 +1,28 @@
+{
+  "name": "plain-bass",
+  "role": "bass",
+  "library": "Any bass sampler played as plain notes (no keyswitches), 4-string standard tuning",
+  "range": [28, 67],
+  "root": 28,
+  "strings": [["E", 28], ["A", 33], ["D", 38], ["G", 43]],
+  "frets": 24,
+  "pitch_offset": 0,
+  "label_offset": 0,
+  "pitch_offset_unverified": true,
+  "keyswitches": {},
+  "slide": null,
+  "legato": null,
+  "palm_mute": null,
+  "tags": {
+    "f":  {"key": null, "length": "full", "band": [88, 116]},
+    "fs": {"key": null, "length": "short", "band": [84, 110]},
+    "lr": {"key": null, "length": "ring", "band": [92, 116]}
+  },
+  "riff_maps": {
+    "plain-bass": {}
+  },
+  "notes": [
+    "A starting point, not a measured library: four strings E1 A1 D2 G2 (MIDI 28-43), 24 frets, concert pitch assumed.",
+    "pitch_offset 0 is UNVERIFIED. Measure the patch (composer.measure) and save your own copy with skills/instrument-setup."
+  ]
+}

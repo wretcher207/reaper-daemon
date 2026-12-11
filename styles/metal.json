@@ -15,11 +15,18 @@
   "drums": {
     "kick_vel_min": 96,
     "kick_vel_max": 114,
-    "kick_run_band": [105, 112],
+    "kick_run_band": [
+      105,
+      112
+    ],
     "cymbal_shell_boost": 1.12,
     "role_curve": {
-      "HH_CLOSED_TIP": 0.8, "HH_CLOSED_EDGE": 0.8, "HH_PEDAL": 0.8,
-      "HH_OPEN_1": 1.0, "HH_OPEN_2": 1.0, "HH_OPEN_3": 1.0
+      "HH_CLOSED_TIP": 0.8,
+      "HH_CLOSED_EDGE": 0.8,
+      "HH_PEDAL": 0.8,
+      "HH_OPEN_1": 1.0,
+      "HH_OPEN_2": 1.0,
+      "HH_OPEN_3": 1.0
     },
     "no_repeat": true,
     "no_repeat_render_gap": 4,
@@ -27,66 +34,272 @@
     "soft_ceiling": null,
     "left_foot": "alternate",
     "family_band": {
-      "kick":         [102, 96, 114],
-      "snare_center": [100, 86, 116],
-      "snare_rim":    [100, 90, 110],
-      "snare_flam":   [100, 90, 112],
-      "snare_ghost":  [48, 30, 70],
-      "tom":          [102, 70, 120],
-      "hat_pedal":    [66, 45, 90],
-      "hat_closed":   [98, 55, 112],
-      "hat_open":     [106, 80, 122],
-      "crash":        [112, 96, 126],
-      "china":        [112, 96, 126],
-      "splash":       [104, 86, 122],
-      "stack":        [106, 86, 122],
-      "bell":         [108, 90, 124],
-      "ride":         [92, 66, 114],
-      "other":        [100, 60, 120]
+      "kick": [
+        102,
+        96,
+        114
+      ],
+      "snare_center": [
+        100,
+        86,
+        116
+      ],
+      "snare_rim": [
+        100,
+        90,
+        110
+      ],
+      "snare_flam": [
+        100,
+        90,
+        112
+      ],
+      "snare_ghost": [
+        48,
+        30,
+        70
+      ],
+      "tom": [
+        102,
+        70,
+        120
+      ],
+      "hat_pedal": [
+        66,
+        45,
+        90
+      ],
+      "hat_closed": [
+        98,
+        55,
+        112
+      ],
+      "hat_open": [
+        106,
+        80,
+        122
+      ],
+      "crash": [
+        112,
+        96,
+        126
+      ],
+      "china": [
+        112,
+        96,
+        126
+      ],
+      "splash": [
+        104,
+        86,
+        122
+      ],
+      "stack": [
+        106,
+        86,
+        122
+      ],
+      "bell": [
+        108,
+        90,
+        124
+      ],
+      "ride": [
+        92,
+        66,
+        114
+      ],
+      "other": [
+        100,
+        60,
+        120
+      ]
     },
     "voice_profiles": {
       "RS Monarch": {
         "snare_role": "SNARE_RIM",
-        "snare_vel": [92, 98],
-        "snare_center_vel": [92, 98],
-        "blast_snare_vel": [90, 98],
-        "kick_vel": [101, 109],
-        "kick_run_band": [101, 109],
-        "kick_weakfoot_drop": [3, 5],
-        "tom_vel": [101, 115],
-        "crash_vel": [108, 127],
-        "china_vel": [108, 127],
-        "splash_vel": [104, 124],
-        "stack_vel": [100, 120],
-        "hat_closed_vel": [70, 100],
-        "hat_open_vel": [85, 110],
-        "hat_pedal_vel": [55, 85],
-        "ride_vel": [75, 105],
-        "bell_vel": [95, 118],
+        "snare_vel": [
+          92,
+          98
+        ],
+        "snare_center_vel": [
+          92,
+          98
+        ],
+        "blast_snare_vel": [
+          90,
+          98
+        ],
+        "kick_vel": [
+          101,
+          109
+        ],
+        "kick_run_band": [
+          101,
+          109
+        ],
+        "kick_weakfoot_drop": [
+          3,
+          5
+        ],
+        "tom_vel": [
+          101,
+          115
+        ],
+        "crash_vel": [
+          108,
+          127
+        ],
+        "china_vel": [
+          108,
+          127
+        ],
+        "splash_vel": [
+          104,
+          124
+        ],
+        "stack_vel": [
+          100,
+          120
+        ],
+        "hat_closed_vel": [
+          70,
+          100
+        ],
+        "hat_open_vel": [
+          85,
+          110
+        ],
+        "hat_pedal_vel": [
+          55,
+          85
+        ],
+        "ride_vel": [
+          75,
+          105
+        ],
+        "bell_vel": [
+          95,
+          118
+        ],
         "golden_min_gap": 2
       },
       "RS_Monarch_live": {
         "snare_role": "SNARE_RIM",
-        "snare_vel": [92, 98],
-        "snare_center_vel": [92, 98],
-        "blast_snare_vel": [90, 98],
-        "kick_vel": [101, 109],
-        "kick_run_band": [101, 109],
-        "kick_weakfoot_drop": [3, 5],
-        "tom_vel": [101, 115],
-        "crash_vel": [108, 127],
-        "china_vel": [108, 127],
-        "splash_vel": [104, 124],
-        "stack_vel": [100, 120],
-        "hat_closed_vel": [70, 100],
-        "hat_open_vel": [85, 110],
-        "hat_pedal_vel": [55, 85],
-        "ride_vel": [75, 105],
-        "bell_vel": [95, 118],
+        "snare_vel": [
+          92,
+          98
+        ],
+        "snare_center_vel": [
+          92,
+          98
+        ],
+        "blast_snare_vel": [
+          90,
+          98
+        ],
+        "kick_vel": [
+          101,
+          109
+        ],
+        "kick_run_band": [
+          101,
+          109
+        ],
+        "kick_weakfoot_drop": [
+          3,
+          5
+        ],
+        "tom_vel": [
+          101,
+          115
+        ],
+        "crash_vel": [
+          108,
+          127
+        ],
+        "china_vel": [
+          108,
+          127
+        ],
+        "splash_vel": [
+          104,
+          124
+        ],
+        "stack_vel": [
+          100,
+          120
+        ],
+        "hat_closed_vel": [
+          70,
+          100
+        ],
+        "hat_open_vel": [
+          85,
+          110
+        ],
+        "hat_pedal_vel": [
+          55,
+          85
+        ],
+        "ride_vel": [
+          75,
+          105
+        ],
+        "bell_vel": [
+          95,
+          118
+        ],
         "golden_min_gap": 2
       }
     }
   },
-  "guitar": {},
+  "guitar": {
+    "mute_hold_ms": 12,
+    "nonlegato_clamp_ms": 3,
+    "default_chug": "pm5",
+    "art_vel": {
+      "accent": [
+        116,
+        104,
+        127
+      ],
+      "sustain": [
+        104,
+        90,
+        122
+      ],
+      "let_ring": [
+        108,
+        94,
+        124
+      ],
+      "chord": [
+        112,
+        100,
+        127
+      ],
+      "chart_chord": [
+        112,
+        100,
+        127
+      ],
+      "staccato": [
+        108,
+        96,
+        120
+      ],
+      "tremolo": [
+        108,
+        96,
+        120
+      ],
+      "choke": [
+        108,
+        96,
+        120
+      ]
+    }
+  },
   "keys": {}
 }

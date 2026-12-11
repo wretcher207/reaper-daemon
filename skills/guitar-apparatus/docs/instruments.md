@@ -1,8 +1,10 @@
 # Instrument reference — this rig's guitars & bass
 
 Ground-truth specs behind the `guitargen` maps. Keyswitch numbers and the
-measured pitch offsets come from `composer.artic` (manuals plus the 2026-10-21
-FFT). MIDI numbers are absolute; note names in parentheses use Kontakt's C3=60
+measured pitch offsets live in `instruments/maps/argent.json`, `umansky.json`
+and `nolly.json` (manuals plus the 2026-10-21 FFT), which `composer.artic`
+loads. Edit those files, not code. Another library gets its own file through
+`skills/instrument-setup`. MIDI numbers are absolute; note names in parentheses use Kontakt's C3=60
 convention (so C-2 = MIDI 0), which is what the Argent UI shows.
 
 ## Shreddage 3.5 Argent (tracks `argent-l`, `argent-r`)
