@@ -1777,7 +1777,8 @@ def test_get_status_reports_version_mismatch_and_bad_config(root, monkeypatch):
 def test_malformed_requests_get_an_error_not_a_crash():
     for params in ([1, 2], [], False, {"name": ["get_status"]},
                    {"name": "get_status", "arguments": [1]},
-                   {"name": "get_status", "arguments": False}):
+                   {"name": "get_status", "arguments": False},
+                   {"name": "get_status", "arguments": None}):
         resp = reaper_mcp.handle_message(rpc("tools/call", params))
         assert resp["error"]["code"] == -32602, params
     resp = reaper_mcp.handle_message(rpc("initialize", {"protocolVersion": ["x"]}))

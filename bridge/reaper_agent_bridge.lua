@@ -108,13 +108,15 @@ end
 -- stray comma used to erase the file and switch the password off): the reason
 -- lands in config._error and process_file refuses commands until it is fixed.
 local function load_config()
-  local text = read_file(CONFIG_PATH)
+  -- One open, its own errors kept: only an open that says the file is absent
+  -- is a first run. Anything else (permissions, a lock, a failed read) must
+  -- not be "fixed" by writing defaults over the user's file.
+  local file, err = io.open(CONFIG_PATH, "rb")
+  local text = file and file:read("*a")
+  if file then file:close() end
   if not text then
-    -- Absent is the first run. Any other open failure (permissions, a lock)
-    -- must not be "fixed" by writing defaults over the user's file.
-    local probe, err = io.open(CONFIG_PATH, "rb")
-    if probe then probe:close(); err = "it opens but cannot be read" end
-    if err and not tostring(err):lower():find("no such file", 1, true) then
+    if file then err = "it opens but cannot be read" end
+    if file or not tostring(err):lower():find("no such file", 1, true) then
       local broken = default_config()
       broken._error = "cannot read the file: " .. tostring(err)
       return broken

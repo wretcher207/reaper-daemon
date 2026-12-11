@@ -2827,9 +2827,7 @@ def handle_message(msg):
         tool = _TOOL_BY_NAME.get(name) if isinstance(name, str) else None
         if tool is None:
             return _rpc_error(mid, -32602, f"unknown tool: {params.get('name')!r}")
-        args = params.get("arguments", {})
-        if args is None:
-            args = {}
+        args = params.get("arguments", {})   # omitted is {}; null is malformed
         if not isinstance(args, dict):
             return _rpc_error(mid, -32602, "arguments must be an object")
         if tool["name"] not in _NO_BRIDGE_TOOLS:
