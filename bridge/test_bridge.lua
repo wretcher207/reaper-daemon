@@ -2424,4 +2424,23 @@ end
 for k in pairs(reaper) do reaper[k] = old[k] end
 end)()
 
+-- A config that opens but cannot be read must fail closed, never be
+-- replaced by defaults (that would drop a saved auth_token).
+do
+  local real_open, writes = io.open, 0
+  io.open = function(path, mode)
+    if tostring(path):find("bridge_config.json", 1, true) then
+      if tostring(mode):find("w", 1, true) then writes = writes + 1; return nil, "blocked" end
+      return { read = function() return nil end, close = function() end }
+    end
+    return real_open(path, mode)
+  end
+  local ok_load, cfg = pcall(B.load_config)
+  io.open = real_open
+  ok(ok_load, "load_config survives an unreadable file")
+  ok(cfg and cfg._error and cfg._error:find("cannot be read", 1, true) ~= nil,
+     "unreadable config is CONFIG_INVALID")
+  eq(writes, 0, "unreadable config is not overwritten")
+end
+
 print(("test_bridge: OK (%d checks)"):format(checks))
