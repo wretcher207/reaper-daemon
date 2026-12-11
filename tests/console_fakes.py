@@ -67,8 +67,10 @@ ARGV_PATH = scenario_path + ".argv.json"
 STDIN_PATH = scenario_path + ".stdin.jsonl"
 
 argv = sys.argv[2:]
-with open(ARGV_PATH, "w", encoding="utf-8") as fh:
+# Write then rename, so a test polling for the file never reads it half-written.
+with open(ARGV_PATH + ".tmp", "w", encoding="utf-8") as fh:
     json.dump(argv, fh)
+os.replace(ARGV_PATH + ".tmp", ARGV_PATH)
 
 SESSION_ID = None
 for i, a in enumerate(argv):
