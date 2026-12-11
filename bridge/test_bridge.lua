@@ -2258,6 +2258,11 @@ refuse(H.run_action, { command_id = 42317 }, "ACTION_BLOCKED")  -- bounce live o
 refuse(H.run_action, { command_id = 40877 }, "ACTION_BLOCKED")  -- freeze (from the id run)
 refuse(H.run_action, { command_id = 42594 }, "ACTION_BLOCKED")  -- last stem-render id in the run
 refuse(H.run_action, { command_id = 40668 }, "ACTION_REFUSED")  -- Stop (DELETE all recorded media)
+-- Save-and-render-proxy needs BOTH switches: save open, audio still shut.
+B.config.allow_project_save = true
+local proxy = refuse(H.run_action, { command_id = 42332 }, "ACTION_BLOCKED")
+ok(proxy:find("--allow-audio-writes", 1, true) ~= nil, "proxy render names the audio gate")
+B.config.allow_project_save = nil
 refuse(H.run_action, { command_id = 40098 }, "ACTION_REFUSED")  -- Clean current project directory
 local before = #ran
 B.config.allow_project_save = true

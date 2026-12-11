@@ -50,7 +50,8 @@ python3 setup/install.py --allow-audio-writes
 
 Measuring also needs the free [SWS extension](https://www.sws-extension.org/).
 The bridge uses it to set REAPER's render options without a dialog getting in
-the way. Everything else works without it.
+the way. The `set_media_offline_when_inactive` preference command needs it too.
+Everything else works without it.
 
 Saving the project, changing REAPER preferences and running Lua scripts have
 their own switches; see [docs/install.md](docs/install.md).

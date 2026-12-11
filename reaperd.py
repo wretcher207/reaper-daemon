@@ -446,10 +446,17 @@ def _auth_token(bridge_root):
     The bridge reads the same key, so setting auth_token once wires both sides."""
     path = os.path.join(bridge_root, "bridge", "bridge_config.json")
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return (json.load(f).get("auth_token") or "").strip() or None
+        # utf-8-sig: Notepad saves a BOM, which the bridge also accepts.
+        with open(path, "r", encoding="utf-8-sig") as f:
+            token = json.load(f).get("auth_token")
     except (OSError, ValueError, AttributeError):
         return None
+    if isinstance(token, bool):
+        return None
+    if isinstance(token, (int, float)):
+        # Same text as the bridge's string.format("%.14g", n).
+        return "%.14g" % token
+    return (token or "").strip() or None if isinstance(token, str) else None
 
 
 # ---------------------------------------------------------------------------

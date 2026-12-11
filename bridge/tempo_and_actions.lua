@@ -130,7 +130,8 @@ local ACTION_GATES = {
   [41895] = "allow_project_save",  -- File: Save new version of project
   [40897] = "allow_project_save",  -- File: Save all projects
   [40394] = "allow_project_save",  -- File: Save project as template...
-  [42332] = "allow_project_save",  -- File: Save project and render RPP-PROX
+  -- Saves the .rpp AND renders audio, so it needs both switches.
+  [42332] = { "allow_project_save", "allow_audio_writes" },  -- File: Save project and render RPP-PROX
   [40015] = "allow_audio_writes",  -- File: Render project to disk...
   [41824] = "allow_audio_writes",  -- File: Render project, using the most recent render settings
   [42230] = "allow_audio_writes",  -- ...same, auto-close render dialog
@@ -183,9 +184,12 @@ local function command_run_action(command)
   local p = command.payload or {}
   local cmd, section_id, section_name = resolve_action(p)
   if ACTION_REFUSED[cmd] then error("ACTION_REFUSED: " .. ACTION_REFUSED[cmd]) end
-  local gate_key = ACTION_GATES[cmd]
-  if gate_key and not gate.allows(gate_key) then
-    error("ACTION_BLOCKED: action " .. cmd .. " writes to disk and is gated; " .. gate.hint(gate_key))
+  local gate_keys = ACTION_GATES[cmd]
+  if type(gate_keys) == "string" then gate_keys = { gate_keys } end
+  for _, gate_key in ipairs(gate_keys or {}) do
+    if not gate.allows(gate_key) then
+      error("ACTION_BLOCKED: action " .. cmd .. " writes to disk and is gated; " .. gate.hint(gate_key))
+    end
   end
   local name = action_name(cmd, section_id)
   if name == nil and reaper.kbd_getTextFromCmd and p.named_id == nil then

@@ -2790,7 +2790,8 @@ def handle_message(msg):
         return None
     # Malformed shapes get an error reply. They used to raise outside any
     # handler and end the server process.
-    if not isinstance(msg.get("params") or {}, dict):
+    # Defaults apply only to an omitted field: params false or [] is malformed.
+    if not isinstance(msg.get("params", {}), dict):
         return _rpc_error(mid, -32602, "params must be an object")
 
     if method == "initialize":
@@ -2822,7 +2823,9 @@ def handle_message(msg):
         tool = _TOOL_BY_NAME.get(name) if isinstance(name, str) else None
         if tool is None:
             return _rpc_error(mid, -32602, f"unknown tool: {params.get('name')!r}")
-        args = params.get("arguments") or {}
+        args = params.get("arguments", {})
+        if args is None:
+            args = {}
         if not isinstance(args, dict):
             return _rpc_error(mid, -32602, "arguments must be an object")
         if tool["name"] not in _NO_BRIDGE_TOOLS:

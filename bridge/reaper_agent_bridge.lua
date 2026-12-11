@@ -109,12 +109,25 @@ end
 -- lands in config._error and process_file refuses commands until it is fixed.
 local function load_config()
   local text = read_file(CONFIG_PATH)
+  if not text then
+    -- Absent is the first run. Any other open failure (permissions, a lock)
+    -- must not be "fixed" by writing defaults over the user's file.
+    local probe, err = io.open(CONFIG_PATH, "rb")
+    if probe then probe:close() end
+    if err and not tostring(err):lower():find("no such file", 1, true) then
+      local broken = default_config()
+      broken._error = "cannot open the file: " .. tostring(err)
+      return broken
+    end
+  end
   if text then
     -- Windows editors (Notepad) save UTF-8 with a BOM, which json.decode rejects.
     text = text:gsub("^\239\187\191", "")
   end
   if text and text:match("%S") then
     local ok, parsed = pcall(json.decode, text)
+    -- json.lua decodes [] to a table too; only an object is a config.
+    if ok and not text:match("^%s*{") then ok, parsed = true, nil end
     if not ok or type(parsed) ~= "table" then
       local broken = default_config()
       broken._error = ok and "the file is not a JSON object" or tostring(parsed)
@@ -5762,18 +5775,23 @@ for _, filename in ipairs(list_json_files(paths.processing)) do
     exists(join(paths.outbox, id .. ".json")),
     exists(join(paths.archive, filename)),
     os.time(), exists(processing_path .. ".retry"))
-  os.remove(processing_path .. ".retry")
   if action == "requeue" then
     pcall(write_file, processing_path .. ".retry", "")
     move_file(processing_path, join(paths.inbox, filename))
   elseif action == "skip" then
     log_line("requeue skip (already executed) " .. filename)
-    move_file(processing_path, join(paths.archive, filename))
+    if move_file(processing_path, join(paths.archive, filename)) then
+      os.remove(processing_path .. ".retry")
+    end
   else
     log_line("requeue discard (stale) " .. filename)
     pcall(write_result, { id = id, type = "requeue" }, false,
       "STALE_COMMAND: stranded in processing/ too long, or interrupted twice; not re-run")
-    move_file(processing_path, join(paths.failed, filename))
+    -- The retry mark goes only once the command is out of processing/, so a
+    -- crash in between cannot buy it a third run.
+    if move_file(processing_path, join(paths.failed, filename)) then
+      os.remove(processing_path .. ".retry")
+    end
   end
 end
 

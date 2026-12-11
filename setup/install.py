@@ -366,9 +366,11 @@ def install(repo_root, resource_dir, dry_run=False):
     print(f"Done. (Re)start REAPER, then verify the bridge is live:")
     py = "python" if platform.system() == "Windows" else "python3"
     repo = os.path.abspath(repo_root)
-    # Two lines, not `cd ... && ...`: && is a parse error in Windows PowerShell 5.1.
-    print(f'  cd "{repo}"')
-    print(f'  {py} reaperd.py send commands/examples/get_context.json --wait')
+    # Full paths, no `cd`: `&&` is a parse error in Windows PowerShell 5.1, and
+    # two separate lines would run another clone's reaperd.py if the cd failed.
+    reaperd_py = os.path.join(repo, "reaperd.py")
+    example = os.path.join(repo, "commands", "examples", "get_context.json")
+    print(f'  {py} "{reaperd_py}" send "{example}" --wait')
     print_gate_status(repo_root)
     return 0
 

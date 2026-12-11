@@ -875,3 +875,15 @@ def test_status_prints_a_non_latin_project_name_to_a_cp1252_pipe(root, monkeypat
     assert reaperd.main(["--bridge-root", root, "status"]) == 0   # was UnicodeEncodeError
     pipe.flush()
     assert "\u043f\u0435\u0441\u043d\u044f.rpp" in raw.getvalue().decode("utf-8")
+
+
+def test_auth_token_reads_numbers_and_a_bom_like_the_bridge(root):
+    cfg = os.path.join(root, "bridge", "bridge_config.json")
+    for raw, want in (('{"auth_token": 1234}', "1234"),
+                      ('\ufeff{"auth_token": "s3cret"}', "s3cret"),
+                      ('{"auth_token": 1.5}', "1.5"),
+                      ('{"auth_token": true}', None),
+                      ('{"auth_token": ""}', None)):
+        with open(cfg, "w", encoding="utf-8") as f:
+            f.write(raw)
+        assert reaperd._auth_token(root) == want, raw
