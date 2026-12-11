@@ -1,0 +1,10 @@
+{
+  "name": "neutral",
+  "description": "Genre-neutral defaults. No forced composing workflow, no instrument or track defaults; part writers ask for tracks and maps by name.",
+  "instructions": "",
+  "song_history": false,
+  "defaults": {},
+  "drums": {},
+  "guitar": {},
+  "keys": {}
+}

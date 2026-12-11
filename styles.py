@@ -1,0 +1,97 @@
+"""Style presets: the taste a writer applies, kept out of the engines.
+
+A style is one JSON file in styles/. The engines (drums, guitar/bass, keys, the
+song planner and the MCP server) read their taste from the ACTIVE style instead
+of hard-coding one musician's preferences:
+
+  styles/neutral.json   shipped default: no forced workflow, genre-neutral
+                        velocity ranges, no instrument or track defaults
+  styles/metal.json     the original Reaper Daemon house rules (tight loud
+                        drum bands, the no-repeat velocity rule, the composing
+                        workflow and song history, the Argent/Monarch defaults)
+
+The active style, first match wins:
+
+  1. the REAPER_DAEMON_STYLE environment variable
+  2. "style" in bridge/bridge_config.json (machine-local, gitignored)
+  3. "neutral"
+
+A user adds a style by dropping another <name>.json in styles/. Missing keys
+fall back to neutral.json, so a style file only says what it changes.
+
+Top-level keys (each engine documents its own section):
+
+  name, description
+  instructions   text the MCP server sends every client at startup ("" = none)
+  song_history   true: the composing workflow reads/appends songs/history.jsonl
+  defaults       {guitar_l, guitar_r, bass, drums, guitar_map, bass_map,
+                  drum_map}: track and map names used when a call omits them
+  drums          velocity bands and rules for groovekit and humanize
+  guitar, keys   per-writer taste (see their engines)
+"""
+
+import json
+import os
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+STYLES_DIR = os.path.join(ROOT, "styles")
+DEFAULT = "neutral"
+
+
+class StyleError(ValueError):
+    pass
+
+
+def _read(path):
+    with open(path, "r", encoding="utf-8-sig") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise StyleError(f"{path} is not a JSON object")
+    return data
+
+
+def _merge(base, over):
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def names(styles_dir=STYLES_DIR):
+    try:
+        return sorted(f[:-5] for f in os.listdir(styles_dir) if f.endswith(".json"))
+    except OSError:
+        return []
+
+
+def active_name(bridge_root=ROOT):
+    env = os.environ.get("REAPER_DAEMON_STYLE")
+    if env:
+        return env.strip()
+    try:
+        cfg = _read(os.path.join(bridge_root, "bridge", "bridge_config.json"))
+        if isinstance(cfg.get("style"), str) and cfg["style"].strip():
+            return cfg["style"].strip()
+    except (OSError, ValueError):
+        pass
+    return DEFAULT
+
+
+def load(name=None, bridge_root=ROOT, styles_dir=STYLES_DIR):
+    """The named (else active) style, merged over neutral.json."""
+    name = name or active_name(bridge_root)
+    if not name.replace("-", "").replace("_", "").isalnum():
+        raise StyleError(f"bad style name {name!r}")
+    base = _read(os.path.join(styles_dir, DEFAULT + ".json"))
+    if name == DEFAULT:
+        return base
+    path = os.path.join(styles_dir, name + ".json")
+    if not os.path.isfile(path):
+        raise StyleError(f"no style named {name!r} (have {', '.join(names(styles_dir))})")
+    return _merge(base, _read(path))
+
+
+def section(key, name=None, bridge_root=ROOT):
+    """One section of the active style ({} when absent)."""
+    value = load(name, bridge_root).get(key)
+    return value if isinstance(value, dict) else {}
