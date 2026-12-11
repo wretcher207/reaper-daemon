@@ -5779,8 +5779,12 @@ for _, filename in ipairs(list_json_files(paths.processing)) do
     exists(join(paths.archive, filename)),
     os.time(), exists(processing_path .. ".retry"))
   if action == "requeue" then
-    pcall(write_file, processing_path .. ".retry", "")
-    move_file(processing_path, join(paths.inbox, filename))
+    -- No mark, no requeue: without it a second crash could run it a third time.
+    if pcall(write_file, processing_path .. ".retry", "") then
+      move_file(processing_path, join(paths.inbox, filename))
+    else
+      log_line("requeue held (retry mark not written) " .. filename)
+    end
   elseif action == "skip" then
     log_line("requeue skip (already executed) " .. filename)
     if move_file(processing_path, join(paths.archive, filename)) then

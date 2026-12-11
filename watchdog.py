@@ -301,13 +301,14 @@ def dismiss(dialog):
 
 # --- one pass -----------------------------------------------------------------
 
-def _pgrep_found_nothing():
-    """True only when pgrep ran and matched no REAPER process (exit code 1)."""
+def _pgrep_reaper():
+    """True: a REAPER process matched. False: pgrep ran and matched nothing
+    (exit code 1). None: the probe itself failed."""
     try:
         r = subprocess.run(["pgrep", "-x", "REAPER|reaper"], capture_output=True, timeout=6)
     except Exception:
-        return False
-    return r.returncode == 1
+        return None
+    return {0: True, 1: False}.get(r.returncode)
 
 
 def check(bridge_root, *, launch=False, dismiss_dialogs=False, sweep=True,
@@ -328,10 +329,11 @@ def check(bridge_root, *, launch=False, dismiss_dialogs=False, sweep=True,
     # counts as closed; a probe that failed stays unknown and launches nothing.
     if (running is None and launch and platform.system() == "Linux"
             and state["state"] in ("stale", "missing")):
-        if _pgrep_found_nothing():
-            running = False
-        else:
+        found = _pgrep_reaper()
+        if found is None:
             report["problems"].append("could not check for a running REAPER (pgrep failed); not launching")
+        else:
+            running = found
     report["reaper_running"] = running
     if running is False and state["state"] in ("connected", "busy"):
         # The file outlives the process by up to FRESH_SECS; a heartbeat
