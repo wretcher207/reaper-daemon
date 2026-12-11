@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -1686,3 +1687,112 @@ def test_session_log_records_calls_only_while_active(tmp_path, monkeypatch):
     recs = [json.loads(l) for l in (tmp_path / "run1.jsonl").read_text().splitlines()]
     assert len(recs) == 1
     assert recs[0]["tool"] == "bogus" and recs[0]["is_error"] and recs[0]["ms"] == 500.0
+
+
+# --- first-run failures: REAPER closed, bridge from another release -----------
+
+_REAL_CLOSED_CHECK = reaper_mcp._closed_reaper_reply  # conftest swaps it per test
+
+
+def _write_heartbeat(root, age=0.0, **fields):
+    hb = os.path.join(root, "bridge", "heartbeat.json")
+    with open(hb, "w", encoding="utf-8") as f:
+        json.dump(dict({"alive_at": "now", "bridge_version": 3}, **fields), f)
+    if age:
+        old = time.time() - age
+        os.utime(hb, (old, old))
+
+
+def test_closed_reaper_is_refused_at_once_and_nothing_is_sent(root, monkeypatch):
+    monkeypatch.setattr(reaper_mcp, "_closed_reaper_reply", _REAL_CLOSED_CHECK)
+    monkeypatch.setattr(reaper_mcp.reaperd, "reaper_running", lambda: False)
+    for tool, args in (("get_context", {}),
+                       ("mix_recipe", {"action": "capture",
+                                       "path": os.path.join(root, "r.json")})):
+        started = time.monotonic()
+        resp = call(tool, args)
+        assert time.monotonic() - started < 2, tool   # was 15 s and 120 s
+        assert resp["result"]["isError"] is True
+        assert "REAPER_NOT_RUNNING" in result_text(resp)
+        assert "Start REAPER" in result_text(resp)
+    assert os.listdir(os.path.join(root, "inbox")) == []
+
+
+def test_stalled_bridge_with_reaper_open_is_still_sent(root, monkeypatch):
+    # A modal dialog stalls the heartbeat; the command runs when it clears.
+    monkeypatch.setattr(reaper_mcp, "_closed_reaper_reply", _REAL_CLOSED_CHECK)
+    monkeypatch.setattr(reaper_mcp.reaperd, "reaper_running", lambda: True)
+    _write_heartbeat(root, age=120)
+    fake_bridge(root, {"ok": True, "type": "get_context", "data": {"tracks": []}})
+    assert "isError" not in call("get_context")["result"]
+
+
+def test_fresh_heartbeat_skips_the_process_probe(root, monkeypatch):
+    monkeypatch.setattr(reaper_mcp, "_closed_reaper_reply", _REAL_CLOSED_CHECK)
+
+    def no_probe():
+        raise AssertionError("probed for the REAPER process on a live bridge")
+    monkeypatch.setattr(reaper_mcp.reaperd, "reaper_running", no_probe)
+    _write_heartbeat(root)
+    fake_bridge(root, {"ok": True, "type": "get_context", "data": {"tracks": []}})
+    assert "isError" not in call("get_context")["result"]
+
+
+def test_unknown_command_names_the_version_gap(root, monkeypatch):
+    monkeypatch.setitem(reaper_mcp.SERVER_INFO, "version", "3.25.0")
+    unknown = {"ok": False, "type": "get_context",
+               "error": {"code": "UNKNOWN_COMMAND", "details": "UNKNOWN_COMMAND: get_context"}}
+    _write_heartbeat(root, release="3.20.0")
+    fake_bridge(root, unknown)
+    text = result_text(call("get_context"))
+    assert "3.20.0" in text and "3.25.0" in text and "reload_bridge" in text
+    # A bridge from before the heartbeat carried a release number.
+    _write_heartbeat(root)
+    fake_bridge(root, unknown)
+    assert "an older release" in result_text(call("get_context"))
+    # Same release on both sides: the error stands alone.
+    _write_heartbeat(root, release="3.25.0")
+    fake_bridge(root, unknown)
+    assert "reload_bridge" not in result_text(call("get_context"))
+
+
+def test_timeout_points_at_get_status(root):
+    resp = call("raw_command", {"type": "get_context", "payload": {}, "timeout_ms": 200})
+    assert "TIMEOUT" in result_text(resp) and "get_status" in result_text(resp)
+
+
+def test_get_status_reports_version_mismatch_and_bad_config(root, monkeypatch):
+    monkeypatch.setitem(reaper_mcp.SERVER_INFO, "version", "3.25.0")
+    monkeypatch.setattr(reaper_mcp.reaperd, "reaper_running", lambda: True)
+    _write_heartbeat(root, release="3.24.0", config_error="Expected object key")
+    info = json.loads(result_text(call("get_status")))
+    assert info["server_version"] == "3.25.0"
+    assert "3.24.0" in info["version_mismatch"]
+    assert info["problem"] == "CONFIG_INVALID"
+    _write_heartbeat(root, release="3.25.0")
+    info = json.loads(result_text(call("get_status")))
+    assert "version_mismatch" not in info and "problem" not in info
+
+
+def test_malformed_requests_get_an_error_not_a_crash():
+    for params in ([1, 2], [], False, {"name": ["get_status"]},
+                   {"name": "get_status", "arguments": [1]},
+                   {"name": "get_status", "arguments": False},
+                   {"name": "get_status", "arguments": None}):
+        resp = reaper_mcp.handle_message(rpc("tools/call", params))
+        assert resp["error"]["code"] == -32602, params
+    resp = reaper_mcp.handle_message(rpc("initialize", {"protocolVersion": ["x"]}))
+    assert resp["result"]["protocolVersion"] == reaper_mcp.DEFAULT_PROTOCOL
+
+
+def test_session_log_and_status_survive_malformed_shapes(root, monkeypatch, tmp_path):
+    monkeypatch.setattr(reaper_mcp, "SESSION_DIR", str(tmp_path))
+    (tmp_path / "ACTIVE").write_text("run1", encoding="utf-8")
+    msg = rpc("tools/call", [1])
+    resp = reaper_mcp.handle_message(msg)
+    reaper_mcp._session_log(msg, resp, 0.0, 0.1)      # used to raise on a list
+    with open(os.path.join(root, "bridge", "bridge_config.json"), "w") as f:
+        f.write("null")
+    _write_heartbeat(root, config_error="not an object")
+    info = json.loads(result_text(call("get_status")))
+    assert info["problem"] == "CONFIG_INVALID"

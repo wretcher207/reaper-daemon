@@ -95,7 +95,9 @@ def _session_log(msg, response, started, finished):
         return
     if not run or "id" not in msg:
         return
-    params = msg.get("params") or {}
+    params = msg.get("params")
+    if not isinstance(params, dict):   # malformed: already answered with -32602
+        params = {}
     result = (response or {}).get("result") or {}
     text = "\n".join(c.get("text", "") for c in result.get("content") or []
                      if isinstance(c, dict))
@@ -121,7 +123,80 @@ def _session_log(msg, response, started, finished):
 # Bridge plumbing
 # ---------------------------------------------------------------------------
 
+_HEARTBEAT_FRESH_SECS = 15
+
+
+def _heartbeat():
+    """The bridge heartbeat as a dict ({} when missing or unreadable)."""
+    try:
+        with open(os.path.join(BRIDGE_ROOT, "bridge", "heartbeat.json"),
+                  encoding="utf-8") as f:
+            hb = json.load(f)
+        return hb if isinstance(hb, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _closed_reaper_reply():
+    """A refusal when REAPER itself is not running, else None.
+
+    Without this every tool waited out its whole timeout (15 s to 3 minutes)
+    against a closed REAPER and then said only TIMEOUT. Deliberately narrow: a
+    stale heartbeat with REAPER still running is NOT refused, because a modal
+    dialog or a long plugin load stalls the bridge for a while and the command
+    runs when it clears. A fresh heartbeat costs one stat and no process probe.
+    """
+    hb = os.path.join(BRIDGE_ROOT, "bridge", "heartbeat.json")
+    try:
+        if time.time() - os.path.getmtime(hb) <= _HEARTBEAT_FRESH_SECS:
+            return None
+    except OSError:
+        pass
+    if reaperd.reaper_running() is not False:
+        return None
+    return {"ok": False, "error": {
+        "code": "REAPER_NOT_RUNNING",
+        "details": "REAPER is not running, so nothing was sent. Start REAPER "
+                   "(the bridge loads on startup) and try again. get_status "
+                   "shows the bridge state."}}
+
+
+def _version_hint():
+    """A sentence when the bridge inside REAPER and this server are different
+    releases, else ''. The plugin and the .mcpb run their own copy of this
+    server against the clone's bridge, and a git pull without a REAPER restart
+    leaves the old bridge in memory, so the two drift apart quietly."""
+    mine = SERVER_INFO["version"]
+    theirs = _heartbeat().get("release")
+    if theirs == mine or mine == "unknown":
+        return ""
+    theirs = f"release {theirs}" if theirs else "an older release"
+    return (f"The bridge running inside REAPER is {theirs}; these tools are "
+            f"{mine}. Update whichever is older (git pull in {BRIDGE_ROOT}, or "
+            "update the plugin, extension or ReaPack package), then restart "
+            "REAPER or send reload_bridge so it loads the bridge from disk.")
+
+
 def _send(cmd_type, payload, timeout_ms=DEFAULT_TIMEOUT_MS, dry_run=False):
+    """_send_raw plus the two things a first-time user hits: REAPER closed, and
+    a bridge from a different release than this server."""
+    closed = _closed_reaper_reply()
+    if closed:
+        return closed
+    reply = _send_raw(cmd_type, payload, timeout_ms, dry_run)
+    err = reply.get("error") if not reply.get("ok") else None
+    if isinstance(err, dict):
+        hint = ""
+        if err.get("code") == "UNKNOWN_COMMAND":
+            hint = _version_hint()
+        elif err.get("code") == "TIMEOUT":
+            hint = "Call get_status to see whether REAPER and the bridge are running."
+        if hint:
+            err["details"] = f"{err.get('details', '')} {hint}".strip()
+    return reply
+
+
+def _send_raw(cmd_type, payload, timeout_ms=DEFAULT_TIMEOUT_MS, dry_run=False):
     """Send one command through the file bridge and return the parsed reply.
     None-valued payload keys are dropped so optional tool args never reach the
     bridge (False and 0 are meaningful and survive). The normal path is
@@ -335,7 +410,8 @@ def tool_get_status(args):
                 "problem": problem[0], "fix": problem[1]}
         return _text(json.dumps(info, indent=1), is_error=True)
     alive = reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True)
-    info = {"alive": bool(alive), "installed": True, "bridge_root": BRIDGE_ROOT}
+    info = {"alive": bool(alive), "installed": True, "bridge_root": BRIDGE_ROOT,
+            "server_version": SERVER_INFO["version"]}
     hb_path = os.path.join(BRIDGE_ROOT, "bridge", "heartbeat.json")
     try:
         with open(hb_path, "r", encoding="utf-8") as f:
@@ -348,6 +424,8 @@ def tool_get_status(args):
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
+        if not isinstance(cfg, dict):
+            raise ValueError("bridge_config.json is not a JSON object")
         info["allow_risk_level_3"] = bool(cfg.get("allow_risk_level_3"))
         # Resolved the way the bridge resolves them: a specific key wins, an
         # absent one falls back to allow_risk_level_3. Reported so a caller can
@@ -365,6 +443,13 @@ def tool_get_status(args):
     except (OSError, ValueError):
         info["allow_risk_level_3"] = None
         info["gates"] = None
+    if alive and _version_hint():
+        info["version_mismatch"] = _version_hint()
+    if alive and (info["heartbeat"] or {}).get("config_error"):
+        info["problem"] = "CONFIG_INVALID"
+        info["fix"] = ("bridge/bridge_config.json cannot be read, so the bridge "
+                       "refuses commands. Fix or delete the file, then send "
+                       "reload_bridge.")
     if not alive:
         if info["heartbeat"] is None:
             # Cloned but the bridge has never written a heartbeat: either the
@@ -1050,16 +1135,18 @@ def _verify_sender(cmd_type, payload, timeout_ms=verifyloop.DEFAULT_SENDER_TIMEO
     per-call timeout (captures pass their own long render timeout). The
     default is the shared verifyloop constant so the CLI and MCP senders
     cannot drift apart."""
-    return reaperd.send_type(cmd_type, payload, bridge_root=BRIDGE_ROOT,
-                             timeout_ms=timeout_ms, resolve=False, repair=False)
+    return _closed_reaper_reply() or reaperd.send_type(
+        cmd_type, payload, bridge_root=BRIDGE_ROOT,
+        timeout_ms=timeout_ms, resolve=False, repair=False)
 
 
 def _verify_mutator(cmd_type, payload):
     """Mutation transport: the same path the `cmd`/tool handlers use (add_fx
     name resolution, set_fx_param alias repair). 30 s: a premature TIMEOUT
     means 'outcome unknown' (exit 2), not a cheap retry."""
-    return reaperd.send_type(cmd_type, payload, bridge_root=BRIDGE_ROOT,
-                             timeout_ms=30000, resolve=True, repair=True)
+    return _closed_reaper_reply() or reaperd.send_type(
+        cmd_type, payload, bridge_root=BRIDGE_ROOT,
+        timeout_ms=30000, resolve=True, repair=True)
 
 
 def _verify_result_text(res, note=None):
@@ -1449,8 +1536,9 @@ def tool_mix_recipe(args):
     from mix_recipes import run
     try:
         result = run(args["action"], args["path"],
-                     lambda kind, payload: reaperd.send_type(kind, payload, bridge_root=BRIDGE_ROOT,
-                                                            timeout_ms=120000, verbose=False),
+                     lambda kind, payload: _closed_reaper_reply() or reaperd.send_type(
+                         kind, payload, bridge_root=BRIDGE_ROOT,
+                         timeout_ms=120000, verbose=False),
                      args.get("dry_run", False))
         return _reply_result(result)
     except (ValueError, OSError, KeyError) as exc:
@@ -2704,10 +2792,16 @@ def handle_message(msg):
     # project with nobody reading the result.
     if "id" not in msg:
         return None
+    # Malformed shapes get an error reply. They used to raise outside any
+    # handler and end the server process.
+    # Defaults apply only to an omitted field: params false or [] is malformed.
+    if not isinstance(msg.get("params", {}), dict):
+        return _rpc_error(mid, -32602, "params must be an object")
 
     if method == "initialize":
         requested = (msg.get("params") or {}).get("protocolVersion")
-        version = requested if requested in SUPPORTED_PROTOCOLS else DEFAULT_PROTOCOL
+        version = (requested if isinstance(requested, str)
+                   and requested in SUPPORTED_PROTOCOLS else DEFAULT_PROTOCOL)
         result = {
             "protocolVersion": version,
             "capabilities": {"tools": {}},
@@ -2729,10 +2823,13 @@ def handle_message(msg):
         return _rpc_result(mid, {"tools": tools})
     if method == "tools/call":
         params = msg.get("params") or {}
-        tool = _TOOL_BY_NAME.get(params.get("name"))
+        name = params.get("name")
+        tool = _TOOL_BY_NAME.get(name) if isinstance(name, str) else None
         if tool is None:
             return _rpc_error(mid, -32602, f"unknown tool: {params.get('name')!r}")
-        args = params.get("arguments") or {}
+        args = params.get("arguments", {})   # omitted is {}; null is malformed
+        if not isinstance(args, dict):
+            return _rpc_error(mid, -32602, "arguments must be an object")
         if tool["name"] not in _NO_BRIDGE_TOOLS:
             problem = _install_problem()
             if problem:
@@ -2749,7 +2846,7 @@ def main():
     # JSON-RPC frames must be clean UTF-8 lines; logs go to stderr only.
     try:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:
         pass
     _log(f"serving bridge root {BRIDGE_ROOT}")

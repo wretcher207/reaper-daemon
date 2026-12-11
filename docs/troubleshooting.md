@@ -8,6 +8,34 @@ stale heartbeat inside the first minute is not a failure. Wait, then run
 `bridge/heartbeat.json` exists and that the bridge action is loaded
 (see [Install](install.md)).
 
+## A tool says REAPER_NOT_RUNNING or times out
+
+For `REAPER_NOT_RUNNING`, start REAPER and the bridge loads with it. A
+`TIMEOUT` with REAPER open usually means a dialog is waiting for a click
+inside REAPER, which stops the bridge until it is closed. `get_status` (or
+`python3 reaperd.py status`) shows which one you have.
+
+## Capture or verify says SWS is not installed
+
+Render, capture and every measurement built on them need the free
+[SWS extension](https://www.sws-extension.org/). The bridge uses it to turn on
+"close the render dialog when finished" for its own render and put your setting
+back afterwards. Install SWS, restart REAPER, and try again.
+
+## UNKNOWN_COMMAND after an update
+
+REAPER is still running the bridge it loaded at startup. Restart REAPER or send
+`reload_bridge`. See [Update](install.md#update).
+
+## Inline JSON fails in Windows PowerShell
+
+Windows PowerShell 5.1 strips the double quotes out of `'{"include_fx":false}'`
+before Python sees it. Save the payload to a file and pass it with `@`:
+
+```powershell
+python reaperd.py cmd get_context "@payload.json"
+```
+
 ## Where startup messages go
 
 The auto-start block that `setup/install.py` writes never opens the ReaScript

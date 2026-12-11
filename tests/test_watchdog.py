@@ -85,6 +85,40 @@ def test_launch_respects_backoff_and_reports_missing_heartbeat(tmp_path):
     assert launched == ["reaper.exe"] and r["launched_at"] == now and r["ok"]
 
 
+def test_launch_starts_a_closed_reaper_on_linux(tmp_path, monkeypatch):
+    # reaper_running() cannot say "closed" on Linux, only "unknown" (None).
+    root, now, launched = str(tmp_path), time.time(), []
+    monkeypatch.setattr(watchdog.reaperd, "reaper_running", lambda: None)
+    monkeypatch.setattr(watchdog.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(watchdog, "_pgrep_reaper", lambda: None)
+    _heartbeat(root, 300, now)
+    # A failed probe (pgrep missing, timed out) stays unknown: no launch.
+    r = watchdog.check(root, launch=True, sweep=False, now=now, exe="reaper",
+                       wait_after_launch=0, dialogs=[],
+                       launcher=lambda exe: launched.append(exe) or True)
+    assert launched == [] and r["reaper_running"] is None
+    assert any("pgrep failed" in p for p in r["problems"])
+    # REAPER appeared between the two probes: a match, not a failure.
+    monkeypatch.setattr(watchdog, "_pgrep_reaper", lambda: True)
+    r = watchdog.check(root, launch=True, sweep=False, now=now, exe="reaper",
+                       wait_after_launch=0, dialogs=[],
+                       launcher=lambda exe: launched.append(exe) or True)
+    assert launched == [] and r["reaper_running"] is True
+    assert not any("pgrep failed" in p for p in r["problems"])
+    monkeypatch.setattr(watchdog, "_pgrep_reaper", lambda: False)
+    r = watchdog.check(root, launch=True, sweep=False, now=now, exe="reaper",
+                       wait_after_launch=0, dialogs=[],
+                       launcher=lambda exe: launched.append(exe) or True)
+    assert launched == ["reaper"] and r["reaper_running"] is False
+    # Without --launch, and with a live heartbeat, unknown stays unknown.
+    r = watchdog.check(root, sweep=False, now=now, dialogs=[])
+    assert r["reaper_running"] is None
+    _heartbeat(root, 2, now)
+    r = watchdog.check(root, launch=True, sweep=False, now=now, dialogs=[],
+                       launcher=lambda exe: (_ for _ in ()).throw(AssertionError("launched")))
+    assert r["reaper_running"] is None
+
+
 def test_running_with_dialog_and_stale_bridge(tmp_path):
     root, now = str(tmp_path), time.time()
     _heartbeat(root, 300, now)

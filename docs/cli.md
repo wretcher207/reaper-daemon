@@ -41,6 +41,9 @@ python3 reaperd.py cmd run_action '{"command_id":40001}'
 python3 reaperd.py cmd run_script '{"path":"my_edit.lua","args":{"gain_db":-3}}'
 ```
 
+The payload can also come from a file: `cmd get_context "@payload.json"`. Use
+that form in Windows PowerShell, which strips the quotes from inline JSON.
+
 `run_script` needs `python3 setup/install.py --allow-script-execution` first.
 Payloads and replies are in [command_schema.md](../bridge/command_schema.md#actions-and-scripts).
 

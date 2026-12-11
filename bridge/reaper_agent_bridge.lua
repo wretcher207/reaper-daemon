@@ -104,11 +104,38 @@ local function default_config()
 end
 
 -- Generate a config on first run so a ReaPack install works without setup.
+-- A config that EXISTS but cannot be read is never replaced with defaults (a
+-- stray comma used to erase the file and switch the password off): the reason
+-- lands in config._error and process_file refuses commands until it is fixed.
 local function load_config()
-  local text = read_file(CONFIG_PATH)
+  -- One open, its own errors kept: only an open that says the file is absent
+  -- is a first run. Anything else (permissions, a lock, a failed read) must
+  -- not be "fixed" by writing defaults over the user's file.
+  local file, err = io.open(CONFIG_PATH, "rb")
+  local text = file and file:read("*a")
+  if file then file:close() end
+  if not text then
+    if file then err = "it opens but cannot be read" end
+    if file or not tostring(err):lower():find("no such file", 1, true) then
+      local broken = default_config()
+      broken._error = "cannot read the file: " .. tostring(err)
+      return broken
+    end
+  end
   if text then
+    -- Windows editors (Notepad) save UTF-8 with a BOM, which json.decode rejects.
+    text = text:gsub("^\239\187\191", "")
+  end
+  if text and text:match("%S") then
     local ok, parsed = pcall(json.decode, text)
-    if ok and type(parsed) == "table" then
+    -- json.lua decodes [] to a table too; only an object is a config.
+    if ok and not text:match("^%s*{") then ok, parsed = true, nil end
+    if not ok or type(parsed) ~= "table" then
+      local broken = default_config()
+      broken._error = ok and "the file is not a JSON object" or tostring(parsed)
+      return broken
+    end
+    do
       -- bridge_config.json lives inside the clone and moves with it, but its
       -- saved bridge_root is absolute — after the repo moves it points at the OLD
       -- location and the bridge silently polls a dead inbox while reaperd.py
@@ -129,14 +156,19 @@ end
 
 local config = load_config()
 local root = config.bridge_root
+-- Release number from this file's own @version header, for the heartbeat.
+config._release = (read_file(BRIDGE_FILE) or ""):match("@version%s+([%d.]+)")
 
 -- Optional shared secret. When config.auth_token is a non-empty string, every
 -- command must carry a matching `token` field or it's rejected (AUTH_FAILED).
 -- Off by default. See the SECURITY note in README: this gates accidental or
 -- other-app writes to inbox/, NOT a local attacker who can read the
 -- (world-readable) config — the real control is keeping the folder local.
-local auth_token = (type(config.auth_token) == "string" and config.auth_token ~= "")
-  and config.auth_token or nil
+-- A token written as a bare number (1234, no quotes) still counts; it used to
+-- be ignored, leaving the bridge open. (Inline: the chunk is at 200 locals.)
+local auth_token = config.auth_token
+if type(auth_token) == "number" then auth_token = string.format("%.14g", auth_token) end
+if type(auth_token) ~= "string" or auth_token == "" then auth_token = nil end
 
 -- The four gated commands, split three ways (2026-09-02). They were one flag
 -- because they share the property undo cannot reach them, but they are not one
@@ -169,6 +201,7 @@ function gate.hint(key)
   return key .. " (or allow_risk_level_3) is false in bridge_config.json. "
     .. "Set it with: python3 setup/install.py --"
     .. key:gsub("^allow_", "allow-"):gsub("_", "-")
+    .. " (python on Windows), or put \"" .. key .. "\": true in " .. CONFIG_PATH
     .. ", then send reload_bridge (a REAPER restart also works)."
 end
 
@@ -516,6 +549,8 @@ local function heartbeat_payload(extra)
     alive_at = now(),
     loaded_at = LOADED_AT,
     bridge_version = 3,
+    release = config._release,
+    config_error = config._error,
     project_name = get_project_name(),
     in_flight_command = in_flight_command,
   }
@@ -1871,13 +1906,17 @@ local function command_set_track_volume(command)
   local track = find_track(payload)
   local volume
   if payload.volume_db ~= nil then
-    volume = volume_from_db(tonumber(payload.volume_db) or 0)
+    -- "-6 dB" is read as -6; anything unreadable is an error, never 0 dB.
+    local db = tonumber((tostring(payload.volume_db):gsub("%s*[dD][bB]%s*$", "")))
+    if not db or db ~= db then error("BAD_VALUE: volume_db must be a number of dB") end
+    volume = volume_from_db(db)
   elseif payload.volume ~= nil then
     volume = tonumber(payload.volume)
   else
     error("BAD_VALUE: Provide volume_db or volume")
   end
-  if not volume or volume < 0 then error("BAD_VALUE: Volume must be a non-negative number") end
+  if not volume or volume ~= volume or volume < 0 then error("BAD_VALUE: Volume must be a non-negative number") end
+  if volume > 16 then error("BAD_VALUE: Volume is above the +24 dB ceiling") end
   reaper.SetMediaTrackInfo_Value(track, "D_VOL", volume)
   return { track = track_summary(track), volume = volume, volume_db = db_from_volume(volume) }
 end
@@ -2390,7 +2429,7 @@ end
 local function command_preview_change(command)
   -- NO_UNDO_BLOCK commands skip run_command's dry_run short-circuit, but this
   -- one really mutates: honor dry_run here.
-  if command.dry_run then
+  if command.dry_run or (command.payload or {}).dry_run then
     return { dry_run = true, would_run = "preview_change", payload = command.payload or {} }
   end
   local payload = command.payload or {}
@@ -2456,7 +2495,7 @@ local function command_preview_change(command)
 end
 
 local function command_cancel_preview(command)
-  if command.dry_run then
+  if command.dry_run or (command.payload or {}).dry_run then
     return { dry_run = true, would_run = "cancel_preview", payload = command.payload or {} }
   end
   local payload = command.payload or {}
@@ -2474,7 +2513,7 @@ local function command_cancel_preview(command)
 end
 
 local function command_commit_preview(command)
-  if command.dry_run then
+  if command.dry_run or (command.payload or {}).dry_run then
     return { dry_run = true, would_run = "commit_preview", payload = command.payload or {} }
   end
   local payload = command.payload or {}
@@ -2993,6 +3032,9 @@ function fx_chain.save_command(command)
       error("BAD_CHAIN_NAME: chain_name must be a bare name, not a path")
     end
     path = join(reaper.GetResourcePath(), "FXChains", base .. ".RfxChain")
+  elseif not tostring(path):lower():match("%.rfxchain$") then
+    -- Ungated write: without this, overwrite=true could replace a .rpp.
+    error("BAD_CHAIN_PATH: chain_path must end in .RfxChain")
   end
   if exists(path) and payload.overwrite ~= true then
     error("CHAIN_EXISTS: " .. tostring(path) .. " (send overwrite: true to replace it)")
@@ -3147,8 +3189,9 @@ local function ensure_render_autoclose()
   if not (reaper.SNM_GetIntConfigVar and reaper.SNM_SetIntConfigVar) then
     return {
       guaranteed = false,
-      reason = "SWS not installed: cannot safely force render preferences; "
-        .. RENDER_PREFERENCES_REMEDIATION,
+      reason = "SWS extension not installed: capture and render need it to "
+        .. "set REAPER's render options safely. Install it from "
+        .. "sws-extension.org and restart REAPER.",
     }
   end
   local cur = reaper.SNM_GetIntConfigVar(RENDER_AUTOCLOSE_VAR, -1)
@@ -3530,6 +3573,9 @@ local function command_capture_track_audio(command)
       .. gate.hint("allow_audio_writes"))
   end
   local payload = command.payload or {}
+  if command.dry_run or payload.dry_run then
+    return { dry_run = true, would_run = "capture_track_audio", payload = payload }
+  end
   local track, track_index = find_track(payload)
   local output_file = payload.output_file
   if not output_file or output_file == "" then
@@ -4332,6 +4378,7 @@ local function run_command(command, in_batch)
   end
   local handler = handlers[command.type]
   if not handler then error("UNKNOWN_COMMAND: " .. tostring(command.type)) end
+  if type(command.undo_label) ~= "string" then command.undo_label = nil end
 
   -- dry_run is an envelope field by convention, but `reaperd.py cmd` can only
   -- reach the payload — and a dry_run that silently EXECUTES is the worst
@@ -5446,13 +5493,27 @@ local function process_file(filename)
     return
   end
   command.id = safe_id(command.id, filename:gsub("%.json$", ""))
-  if auth_token and command.token ~= auth_token then
+  -- An unreadable config means the saved password and safety switches are
+  -- unknown, so nothing runs except the reload that picks up the fixed file.
+  if config._error and command.type ~= "reload_bridge" then
+    write_result(command, false, "CONFIG_INVALID: bridge/bridge_config.json could not be read ("
+      .. config._error .. "). Fix the file, or delete it to start from defaults, then send "
+      .. "reload_bridge (a REAPER restart also works). Commands are refused until then.")
+    move_file(processing_path, join(paths.failed, filename))
+    return
+  end
+  local sent_token = command.token
+  if type(sent_token) == "number" then sent_token = string.format("%.14g", sent_token) end
+  if auth_token and sent_token ~= auth_token then
     write_result(command, false, "AUTH_FAILED: missing or wrong token")
     move_file(processing_path, join(paths.failed, filename))
     return
   end
   in_flight_command = command.id
-  maybe_heartbeat()  -- publish the marker BEFORE the (possibly long) command runs
+  -- Publish the marker BEFORE the (possibly long) command runs. pcall: on
+  -- Windows the write throws while a reader holds heartbeat.json open, which
+  -- stranded the claimed command with no reply.
+  pcall(maybe_heartbeat)
   log_line("start " .. command.id .. " " .. tostring(command.type))
   local execute_started = reaper.time_precise()
   local run_ok, data = pcall(run_command, command, false)
@@ -5469,6 +5530,7 @@ local function process_file(filename)
 
   local destination = run_ok and paths.archive or paths.failed
   move_file(processing_path, join(destination, filename))
+  os.remove(processing_path .. ".retry")
   in_flight_command = nil
 end
 
@@ -5491,7 +5553,8 @@ local function sweep_once()
     local size = f:seek("end")
     f:close()
     if size > 1024 * 1024 then
-      -- POSIX rename atomically replaces any existing bridge.log.1.
+      -- Windows rename cannot replace an existing bridge.log.1, so remove it.
+      os.remove(join(paths.logs, "bridge.log.1"))
       os.rename(log_path, join(paths.logs, "bridge.log.1"))
     end
   end
@@ -5633,10 +5696,12 @@ local function parse_created_at(text)
                    hour = tonumber(h), min = tonumber(mi), sec = tonumber(s) })
 end
 
-local function requeue_decision(text, has_reply, has_archive, now_epoch)
+-- `retried`: this file was already re-run once and stranded again, so it is
+-- probably what takes REAPER down (a plugin load). Never a third attempt.
+local function requeue_decision(text, has_reply, has_archive, now_epoch, retried)
   if has_reply or has_archive then return "skip" end
   local created = parse_created_at(text)
-  if created and (now_epoch - created) > REQUEUE_MAX_AGE then return "discard" end
+  if retried or (created and (now_epoch - created) > REQUEUE_MAX_AGE) then return "discard" end
   return "requeue"
 end
 
@@ -5699,6 +5764,7 @@ if _G.REAPER_BRIDGE_SELFTEST then
     -- Exported 2026-10-20: the script sandbox's value copier and the action
     -- section parser, so their edge cases are provable offline.
     tempo_and_actions = fx_chain.tempo_and_actions,
+    load_config = load_config,
   }
 end
 
@@ -5711,17 +5777,28 @@ for _, filename in ipairs(list_json_files(paths.processing)) do
   local action = requeue_decision(text,
     exists(join(paths.outbox, id .. ".json")),
     exists(join(paths.archive, filename)),
-    os.time())
+    os.time(), exists(processing_path .. ".retry"))
   if action == "requeue" then
-    move_file(processing_path, join(paths.inbox, filename))
+    -- No mark, no requeue: without it a second crash could run it a third time.
+    if pcall(write_file, processing_path .. ".retry", "") then
+      move_file(processing_path, join(paths.inbox, filename))
+    else
+      log_line("requeue held (retry mark not written) " .. filename)
+    end
   elseif action == "skip" then
     log_line("requeue skip (already executed) " .. filename)
-    move_file(processing_path, join(paths.archive, filename))
+    if move_file(processing_path, join(paths.archive, filename)) then
+      os.remove(processing_path .. ".retry")
+    end
   else
     log_line("requeue discard (stale) " .. filename)
     pcall(write_result, { id = id, type = "requeue" }, false,
-      "STALE_COMMAND: stranded in processing/ past the requeue age gate; not re-run")
-    move_file(processing_path, join(paths.failed, filename))
+      "STALE_COMMAND: stranded in processing/ too long, or interrupted twice; not re-run")
+    -- The retry mark goes only once the command is out of processing/, so a
+    -- crash in between cannot buy it a third run.
+    if move_file(processing_path, join(paths.failed, filename)) then
+      os.remove(processing_path .. ".retry")
+    end
   end
 end
 

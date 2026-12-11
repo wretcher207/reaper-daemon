@@ -8,7 +8,7 @@
 
 Reaper Daemon is a REAPER MCP server and file bridge for driving REAPER from
 an AI agent, including mixing your session with Claude or any other agent.
-No network socket, no port, no extensions.
+No network socket, no port, and no REAPER extension for the core commands.
 
 The agent drops a JSON command file in a folder. A Lua script inside REAPER
 runs it and writes a JSON result back. That's the whole protocol. It works
@@ -47,6 +47,11 @@ measurement needs them, including `verify_change`. To do that, run:
 ```bash
 python3 setup/install.py --allow-audio-writes
 ```
+
+Measuring also needs the free [SWS extension](https://www.sws-extension.org/).
+The bridge uses it to set REAPER's render options without a dialog getting in
+the way. The `set_media_offline_when_inactive` preference command needs it too.
+Everything else works without it.
 
 Saving the project, changing REAPER preferences and running Lua scripts have
 their own switches; see [docs/install.md](docs/install.md).

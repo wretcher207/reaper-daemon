@@ -37,6 +37,11 @@ The console session runs with **full authority and no approval prompt**
 insert MIDI, or start a render. That was a deliberate decision: in-panel
 approval modals were rejected as friction that kills the point of the tool.
 
+The session gets the Reaper Daemon tools plus read-only file tools
+(`--tools Read,Glob,Grep`), with no shell, no file writes and no web access, so
+a track or plugin name in a project someone sent you can't talk it into running
+commands on your computer.
+
 What protects you, and its exact limits:
 
 - Every bridge mutation runs in a REAPER undo block. **One Ctrl+Z reverts it.**

@@ -658,7 +658,8 @@ chunk and writes it as a `.RfxChain` file, plugin state included. Plugin-native
 presets (Waves, Soundtoys) live inside each plugin's state blob, so they come
 along even though REAPER's preset API cannot name them. `chain_name` writes
 under REAPER's `FXChains` resource folder (a bare name, no path separators);
-`chain_path` is an explicit file. What is kept is exactly what REAPER's own
+`chain_path` is an explicit file and must end in `.RfxChain` (`BAD_CHAIN_PATH`
+otherwise). What is kept is exactly what REAPER's own
 "Save FX chain" keeps: per FX, its `BYPASS` line, the `<VST`/`<JS`/... block,
 `PRESETNAME`, and `WAK`. Window geometry, the chain's UI header, per-instance
 `FXID` lines, and parameter envelopes are this project's, not the chain's, and
@@ -1148,11 +1149,16 @@ One of `command_id` (a number) or `named_id` (the string; the underscore is
 optional). Main-section actions run through `Main_OnCommand`; MIDI editor
 sections need an open editor (`NO_MIDI_EDITOR`) and run against the last focused
 one; media explorer actions cannot run through the API (`UNSUPPORTED_SECTION`).
-The action runs in an undo block. The save actions (40026, 40022, 41895) obey
-`allow_project_save` and the render actions (40015, 41824, 42230) obey
+The action runs in an undo block. The save actions (save, save as, save new
+version, save all, save as template) obey `allow_project_save`. The actions
+that render audio to disk (render project, render queue, bounce, stem renders,
+freeze, render items to new take, apply FX to items, region render matrix) obey
 `allow_audio_writes`, so an action cannot sidestep the gate on the bridge's own
-verb; `File: Quit REAPER` is refused. Anything else runs as given, including
-actions that open a dialog, and a dialog blocks the bridge until it is closed.
+verb. `File: Quit REAPER`, `Transport: Stop (DELETE all recorded media)` and
+`File: Clean current project directory` are refused. Glue is not gated.
+Anything else runs as given, including actions that open a dialog, and a dialog
+blocks the bridge until it is closed. The gated list is the built-in actions
+known to write files; an extension or script action is not inspected.
 Reply: `command_id`, `named_id`, `name`, `section`, `toggle_before`,
 `toggle_after`. Errors: `ACTION_NOT_FOUND`, `ACTION_BLOCKED`, `ACTION_REFUSED`,
 `BAD_SECTION`.

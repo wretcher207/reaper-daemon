@@ -853,3 +853,37 @@ def test_discover_map_saves_a_playable_monarch_map(monkeypatch, root, capsys):
     assert (saved["CRASH_CHOKE"], saved["CHINA_CHOKE"],
             saved["SPLASH_CHOKE"]) == (55, 57, 64)
     assert "WARNING: partial map" not in capsys.readouterr().out
+
+
+def test_cmd_reads_the_payload_from_a_file(root, tmp_path, capsys):
+    # The route for Windows PowerShell 5.1, which strips quotes from inline JSON.
+    seen = []
+    fake_bridge(root, {"ok": True, "type": "get_context", "data": {}}, record=seen)
+    payload = tmp_path / "payload.json"
+    payload.write_text('\ufeff{"include_fx": false}', encoding="utf-8")   # Notepad's BOM
+    rc = reaperd.main(["--bridge-root", root, "cmd", "get_context", "@" + str(payload)])
+    assert rc == 0 and seen[0]["payload"] == {"include_fx": False}
+
+
+def test_status_prints_a_non_latin_project_name_to_a_cp1252_pipe(root, monkeypatch):
+    import io
+    with open(os.path.join(root, "bridge", "heartbeat.json"), "w", encoding="utf-8") as f:
+        json.dump({"project_name": "\u043f\u0435\u0441\u043d\u044f.rpp", "alive_at": "now"}, f)
+    raw = io.BytesIO()
+    pipe = io.TextIOWrapper(raw, encoding="cp1252")     # what a Windows pipe gives Python
+    monkeypatch.setattr(sys, "stdout", pipe)
+    assert reaperd.main(["--bridge-root", root, "status"]) == 0   # was UnicodeEncodeError
+    pipe.flush()
+    assert "\u043f\u0435\u0441\u043d\u044f.rpp" in raw.getvalue().decode("utf-8")
+
+
+def test_auth_token_reads_numbers_and_a_bom_like_the_bridge(root):
+    cfg = os.path.join(root, "bridge", "bridge_config.json")
+    for raw, want in (('{"auth_token": 1234}', "1234"),
+                      ('\ufeff{"auth_token": "s3cret"}', "s3cret"),
+                      ('{"auth_token": 1.5}', "1.5"),
+                      ('{"auth_token": true}', None),
+                      ('{"auth_token": ""}', None)):
+        with open(cfg, "w", encoding="utf-8") as f:
+            f.write(raw)
+        assert reaperd._auth_token(root) == want, raw

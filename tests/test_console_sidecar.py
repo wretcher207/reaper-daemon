@@ -734,6 +734,8 @@ def test_launch_line_blocks_the_one_call_that_hangs_under_bypass():
     argv = cs.build_argv("claude.exe", "C:/repo", cs.DEFAULT_CONFIG, session_id="abc")
     assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
     assert argv[argv.index("--disallowedTools") + 1] == "AskUserQuestion"
+    # Built-ins are an allow-list: no shell, no file writes, no web.
+    assert argv[argv.index("--tools") + 1] == "Read,Glob,Grep"
 
 
 def test_launch_line_mints_a_session_id_or_resumes_but_never_both():

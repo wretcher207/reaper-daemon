@@ -337,6 +337,10 @@ eq(rd(fresh_cmd, true, false, tnow), "skip", "existing outbox reply skips requeu
 eq(rd(stale_cmd, false, true, tnow), "skip", "archive entry skips requeue")
 eq(rd('{"id":"c"}', false, false, tnow), "requeue", "unknown age keeps old behavior")
 eq(rd(nil, false, false, tnow), "requeue", "unreadable file keeps old behavior")
+-- 2026-12-11: a command that takes REAPER down used to re-run at every launch.
+eq(rd(fresh_cmd, false, false, tnow, true), "discard", "a second stranding is not re-run")
+eq(rd('{"id":"c"}', false, false, tnow, true), "discard", "no created_at no longer means forever")
+eq(rd(fresh_cmd, true, false, tnow, true), "skip", "an existing reply still wins over the retry mark")
 ok(pca(fresh_cmd) ~= nil, "created_at parses")
 ok(math.abs(pca(fresh_cmd) - (tnow - 60)) <= 1, "created_at epoch is faithful")
 eq(pca('{"id":"c"}'), nil, "missing created_at is nil")
@@ -404,10 +408,12 @@ _G.reaper.SNM_SetIntConfigVar = nil
 local tok = ear()
 eq(tok.guaranteed, false, "no SWS -> not guaranteed")
 ok(tok.restore == nil, "no SWS -> nothing to restore")
-ok(tok.reason:find("Automatically close when finished", 1, true) ~= nil,
-   "no SWS remediation names auto-close")
-ok(tok.reason:find("Save render statistics", 1, true) ~= nil,
-   "no SWS remediation names render statistics")
+-- 2026-12-11: the old remediation (tick two boxes in the render window)
+-- could never work, since without SWS the bridge cannot read those settings.
+ok(tok.reason:find("SWS extension not installed", 1, true) ~= nil,
+   "no SWS reason says SWS is missing")
+ok(tok.reason:find("sws-extension.org", 1, true) ~= nil,
+   "no SWS reason says where to get it")
 ok(rpe(tok):find("RENDER_PREFERENCES_UNSAFE", 1, true) ~= nil,
    "no SWS capture refuses before opening the render window")
 eq(rar(tok), true, "no SWS restore is a harmless no-op")
@@ -671,6 +677,8 @@ B.config.allow_risk_level_3 = false
 ok(not B.gate.allows("allow_project_save"),
    "...and the fallback is what decides it")
 
+ok(B.gate.hint("allow_audio_writes"):find('"allow_audio_writes": true', 1, true) ~= nil,
+   "the hint also names the config edit, for installs without setup/install.py (ReaPack)")
 ok(B.gate.hint("allow_audio_writes"):find("--allow-audio-writes", 1, true) ~= nil,
    "the refusal hint names the installer flag that fixes it")
 
@@ -2243,6 +2251,19 @@ B.config.allow_audio_writes = nil
 local blocked = refuse(H.run_action, { command_id = 40026 }, "ACTION_BLOCKED")
 ok(blocked:find("--allow-project-save", 1, true) ~= nil, "the save block names the save gate")
 refuse(H.run_action, { command_id = 41824 }, "ACTION_BLOCKED")
+-- 2026-12-11: the gate list was six ids, so these all sidestepped it.
+refuse(H.run_action, { command_id = 40897 }, "ACTION_BLOCKED")  -- File: Save all projects
+refuse(H.run_action, { command_id = 41207 }, "ACTION_BLOCKED")  -- Render all queued renders
+refuse(H.run_action, { command_id = 42317 }, "ACTION_BLOCKED")  -- bounce live output
+refuse(H.run_action, { command_id = 40877 }, "ACTION_BLOCKED")  -- freeze (from the id run)
+refuse(H.run_action, { command_id = 42594 }, "ACTION_BLOCKED")  -- last stem-render id in the run
+refuse(H.run_action, { command_id = 40668 }, "ACTION_REFUSED")  -- Stop (DELETE all recorded media)
+-- Save-and-render-proxy needs BOTH switches: save open, audio still shut.
+B.config.allow_project_save = true
+local proxy = refuse(H.run_action, { command_id = 42332 }, "ACTION_BLOCKED")
+ok(proxy:find("--allow-audio-writes", 1, true) ~= nil, "proxy render names the audio gate")
+B.config.allow_project_save = nil
+refuse(H.run_action, { command_id = 40098 }, "ACTION_REFUSED")  -- Clean current project directory
 local before = #ran
 B.config.allow_project_save = true
 ACTIONS[#ACTIONS + 1] = { 40026, "File: Save project" }
@@ -2402,5 +2423,28 @@ for _, cmd in ipairs({ "list_actions", "run_action", "run_script",
 end
 for k in pairs(reaper) do reaper[k] = old[k] end
 end)()
+
+-- A config that opens but cannot be read must fail closed, never be
+-- replaced by defaults (that would drop a saved auth_token).
+do
+  -- The read fails, and any later open says the file is gone (it was moved
+  -- in between): still not a first run.
+  local real_open, writes, opens = io.open, 0, 0
+  io.open = function(path, mode)
+    if tostring(path):find("bridge_config.json", 1, true) then
+      if tostring(mode):find("w", 1, true) then writes = writes + 1; return nil, "blocked" end
+      opens = opens + 1
+      if opens > 1 then return nil, "bridge_config.json: No such file or directory" end
+      return { read = function() return nil end, close = function() end }
+    end
+    return real_open(path, mode)
+  end
+  local ok_load, cfg = pcall(B.load_config)
+  io.open = real_open
+  ok(ok_load, "load_config survives an unreadable file")
+  ok(cfg and cfg._error and cfg._error:find("cannot be read", 1, true) ~= nil,
+     "unreadable config is CONFIG_INVALID")
+  eq(writes, 0, "unreadable config is not overwritten")
+end
 
 print(("test_bridge: OK (%d checks)"):format(checks))
