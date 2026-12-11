@@ -957,9 +957,26 @@ def tool_insert_riff(args):
     if not track or not isinstance(track, str):
         return _text("insert_riff needs a 'track' name", is_error=True)
     part = args.get("part") or "guitar"
-    if part not in ("guitar", "bass"):
-        return _text("insert_riff: 'part' must be 'guitar' or 'bass'",
+    if part not in ("guitar", "bass", "keys"):
+        return _text("insert_riff: 'part' must be 'guitar', 'bass' or 'keys'",
                      is_error=True)
+    for name in ("key", "chords", "meter", "pattern", "voicing"):
+        if args.get(name) is not None and not isinstance(args[name], str):
+            return _text(f"insert_riff: '{name}' must be a string", is_error=True)
+    if part == "keys":
+        if not args.get("chords"):
+            return _text("insert_riff: part=keys needs 'chords'", is_error=True)
+        if not reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True):
+            return _reaper_down_result("insert_riff")
+        rc, msg = reaperd.render_keys(
+            BRIDGE_ROOT, track=track, chords=args["chords"],
+            bars=reaperd.chart_bars(args["chords"]),
+            pattern=args.get("pattern") or "pad", meter=args.get("meter") or "4/4",
+            key=args.get("key"), voicing=args.get("voicing"),
+            tempo=args.get("tempo"), seed=args.get("seed", 1),
+            position=_position_seconds(args), replace=bool(args.get("replace")),
+            sender=_render_sender(bool(args.get("dry_run"))))
+        return _write_path_result(rc, msg, {"part": part, "track": track})
     bars_text = args.get("bars_text")
     bars_file = args.get("bars_file")
     if bars_text is not None and bars_file is not None:
@@ -999,7 +1016,8 @@ def tool_insert_riff(args):
             seed=args.get("seed", 0x5152), map_name=names["map"],
             tempo=args.get("tempo"), riff=args.get("riff", "demo"),
             bars_file=bars_file, low_string=args.get("low_string"),
-            bass_map=names["bass_map"],
+            bass_map=names["bass_map"], meter=args.get("meter"),
+            key=args.get("key"), chords=args.get("chords"),
             position=_position_seconds(args), replace=bool(args.get("replace")),
             sender=_render_sender(bool(args.get("dry_run"))))
     finally:
@@ -1067,7 +1085,8 @@ def tool_humanize_take(args):
         # skips apply_note_edits itself. The READ must stay real, so the sender
         # is never the dry-run one: a dry-run get_midi_notes returns no take to
         # plan against.
-        dry_run=bool(args.get("dry_run")), sender=_render_sender(False))
+        dry_run=bool(args.get("dry_run")), sender=_render_sender(False),
+        meter=args.get("meter"))
     body = {"ok": rc == 0, "report": "\n".join(lines),
             "dry_run": bool(args.get("dry_run"))}
     if summary is not None:
@@ -2067,8 +2086,13 @@ TOOLS = [
             **DRY_RUN_PROP,
             "track": {"type": "string",
                       "description": "Exact name of the track to insert on."},
-            "part": {"type": "string", "enum": ["guitar", "bass"],
-                     "description": "Which engine to play the riff on. Default guitar."},
+            "part": {"type": "string", "enum": ["guitar", "bass", "keys"],
+                     "description": "Engine. Default guitar. keys plays 'chords' (keys/pads/strings; see skills/keys-apparatus)."},
+            "chords": {"type": "string", "description": 'Chord chart, e.g. "Am | F | C G". Guitar strums it on * cells; bass follows roots.'},
+            "key": {"type": "string", "description": 'Key, e.g. "A minor": riff cells become scale degrees.'},
+            "meter": {"type": "string", "description": "N/D, default 4/4. A bar is 16*N/D cells."},
+            "pattern": {"type": "string", "description": "keys only: pad, block, arp, broken, stabs, strings, organ, ballad."},
+            "voicing": {"type": "string", "description": "keys only: close, open, drop2, spread, shell, rootless, power."},
             "bars_text": {"type": "string",
                           "description": "The riff inline, one bar per line. Mutually exclusive with bars_file."},
             "bars_file": {"type": "string",
@@ -2159,6 +2183,7 @@ TOOLS = [
             "map": {"type": "string",
                     "description": "Drum-kit map for exact per-role velocity bands. Default: infer roles from the take's MIDI note names."},
             "seed": {"type": "integer", "description": "RNG seed; a run is reproducible."},
+            "meter": {"type": "string", "description": 'Time signature for accents, e.g. "7/8 2+2+3". Default 4/4.'},
             "follow_lead": {"type": "boolean",
                             "description": "Learn the velocity hand from the bars the user humanized and carry it across the rest."},
             "example_through_bar": {"type": "integer",

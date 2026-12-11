@@ -51,10 +51,12 @@ sampled instruments, but the history steps are not required.
   measure sounding pitch, per-note articulations and note lengths (Argent, Umansky),
   cymbal variation, section-by-section insert + read-back verify. The `composer`
   module there (`artic`, `cymbals`, `measure`, `verify`) is the reusable helper set.
-  **`composer/artic.py` is the single source** for Argent and Umansky keyswitches,
-  palm-mute bands, the 12 ms hold / 3 ms clamp, and pitch offsets. `shred` / `band`
-  import it. Do not add a second copy under `guitargen`. Nolly's pitch offset and
-  the palm-mute layer splits are marked UNVERIFIED there; do not invent values.
+  **The library files in `instruments/maps/` are the single source** for each
+  guitar/bass library's keyswitches, palm-mute bands, ranges and pitch offsets;
+  `composer/artic.py` and `guitargen` load them, and the 12 ms hold / 3 ms clamp
+  live in the style's `guitar` section. Do not add a second copy in code. Values
+  marked UNVERIFIED there stay so until measured; do not invent values. A user's
+  own library goes through `skills/instrument-setup/`.
 - `docs/CONSOLE.md`: the Daemon Console (in-REAPER panel + `console_sidecar.py`):
   architecture, file protocol, money/liveness rules. Read it only when the task
   touches the console; its session rules live in `docs/console_contract.md`.

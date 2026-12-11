@@ -1319,7 +1319,8 @@ def render_groove(br, *, dsl_path=None, dsl_text=None, track=None, kit_map=None,
 
 def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
                  bars_file=None, low_string=None, position=None, replace=False,
-                 sender=None, tag=None, bass_map=None, guitar_root=None, meter=None):
+                 sender=None, tag=None, bass_map=None, guitar_root=None, meter=None,
+                 key=None, chords=None):
     """Render one humanized guitar/bass part and insert it. Returns (rc, message).
     Shared by `cmd_shred`, `band`'s three string legs, and the MCP tool.
     `meter` "N/D" other than 4/4 reaches the engine as --meter N/D."""
@@ -1329,7 +1330,7 @@ def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
     shredgen, midi, gen = _shred_gen_argv(
         br, part=part, track=track, seed=seed, map_name=map_name, tempo=tempo,
         riff=riff, bars_file=bars_file, low_string=low_string, bass_map=bass_map,
-        guitar_root=guitar_root)
+        guitar_root=guitar_root, key=key, chords=chords)
     if meter and meter != "4/4":
         gen += ["--meter", meter]
     if not os.path.isfile(shredgen):
@@ -1458,7 +1459,7 @@ def cmd_jam(args):
 
 
 def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
-                    low_string, bass_map=None, guitar_root=None):
+                    low_string, bass_map=None, guitar_root=None, key=None, chords=None):
     """Build the (shredgen_path, midi_path, argv) for one guitar/bass render.
     Shared by `shred` (one part) and `band` (all four)."""
     shredgen = os.path.join(br, "skills", "guitar-apparatus", "shredgen.py")
@@ -1472,6 +1473,10 @@ def _shred_gen_argv(br, *, part, track, seed, map_name, tempo, riff, bars_file,
         gen += ["--guitar-root", str(guitar_root)]
     if bass_map:
         gen += ["--bass-map", bass_map]
+    if key:
+        gen += ["--key", key]
+    if chords:
+        gen += ["--chords", chords]
     return shredgen, midi, gen
 
 
@@ -1497,7 +1502,29 @@ def cmd_shred(args):
                            bars_file=args.bars_file, low_string=args.low_string,
                            position=args.position,
                            replace=getattr(args, "replace", False),
-                           bass_map=names["bass_map"])
+                           bass_map=names["bass_map"], meter=args.meter,
+                           key=args.key, chords=args.chords)
+    print(msg, file=(sys.stderr if rc else sys.stdout))
+    return rc
+
+
+def chart_bars(chords):
+    """Bars in a chord chart: '|' and line breaks end a bar."""
+    return max(1, len([b for b in re.split(r"[|\n]", chords or "") if b.strip()]))
+
+
+def cmd_keys(args):
+    """Render a chord chart as keys, pads or strings and insert it on a track."""
+    br = args.bridge_root
+    if not status_ok(br, quiet=True):
+        print("[keys] REAPER is DOWN — relaunch it, nothing inserted.", file=sys.stderr)
+        return 1
+    rc, msg = render_keys(br, track=args.track, chords=args.chords,
+                          bars=args.bars or chart_bars(args.chords),
+                          pattern=args.pattern, meter=args.meter, key=args.key,
+                          mode=args.mode, voicing=args.voicing, note_range=args.range,
+                          tempo=args.tempo, seed=args.seed, dynamic=args.dynamic,
+                          position=args.position, replace=args.replace)
     print(msg, file=(sys.stderr if rc else sys.stdout))
     return rc
 
@@ -1669,7 +1696,7 @@ def cmd_list_maps(args):
 
 def humanize_take(br, *, track, item_index=None, amount=25, map_name=None,
                   seed=20260827, follow_lead=False, example_through_bar=None,
-                  dry_run=False, sender=None):
+                  dry_run=False, sender=None, meter=None):
     """Humanize an existing drum take: dynamics + micro-timing, one command.
 
     Reads the take, plans the pass with the shared taste model (drumgen.humanize,
@@ -1771,7 +1798,7 @@ def humanize_take(br, *, track, item_index=None, amount=25, map_name=None,
                          f"these a listen: {', '.join(s['guessed'])}")
     else:
         plan = plan_humanize(notes, ppq, kit_map=kit_map, note_names=note_names,
-                             map_name=map_name, amount=amount, seed=seed)
+                             map_name=map_name, amount=amount, seed=seed, meter=meter)
         s = plan["summary"]
         lines.append(
             f"[humanize] {s['notes']} notes | amount {s['amount']} seed {s['seed']} | "
@@ -1959,7 +1986,8 @@ def cmd_humanize(args):
         args.bridge_root, track=args.track, item_index=args.item_index,
         amount=args.amount, map_name=args.map, seed=args.seed,
         follow_lead=args.follow_lead,
-        example_through_bar=args.example_through_bar, dry_run=args.dry_run)
+        example_through_bar=args.example_through_bar, dry_run=args.dry_run,
+        meter=args.meter)
     # Progress goes to stdout, the failing line to stderr: the CLI's contract
     # is unchanged, only where the strings are built moved.
     for line in lines[:-1]:
@@ -2350,6 +2378,24 @@ def build_parser():
                    help="append instead of replacing the tracks (default: replace)")
     s.set_defaults(func=cmd_band)
 
+    s = sub.add_parser("keys", help="render a chord chart as keys, pads or strings")
+    s.add_argument("--track", required=True, help="target track name")
+    s.add_argument("--chords", required=True, help='chord chart, e.g. "Am | F | C G"')
+    s.add_argument("--pattern", default="pad",
+                   help="pad, block, arp, broken, stabs, strings, organ, ballad")
+    s.add_argument("--bars", type=int, default=None, help="default: the chart's bar count")
+    s.add_argument("--meter", default="4/4")
+    s.add_argument("--key", default=None)
+    s.add_argument("--mode", default=None)
+    s.add_argument("--voicing", default=None)
+    s.add_argument("--range", default=None, help="playable range LO-HI, e.g. 48-84")
+    s.add_argument("--dynamic", default=None, help="ppp .. fff")
+    s.add_argument("--seed", type=int, default=1)
+    s.add_argument("--tempo", type=int, default=None)
+    s.add_argument("--position", type=float, default=None)
+    s.add_argument("--replace", action="store_true")
+    s.set_defaults(func=cmd_keys)
+
     s = sub.add_parser("shred",
                        help="render a humanized guitar/bass riff and insert it")
     s.add_argument("--track", required=True, help="target track name")
@@ -2367,6 +2413,9 @@ def build_parser():
     s.add_argument("--position", type=float, default=None,
                    help="time in seconds (default: edit cursor)")
     s.add_argument("--tempo", type=int, default=None, help="project tempo override")
+    s.add_argument("--meter", default=None, help="time signature N/D for a --bars-file riff")
+    s.add_argument("--key", default=None, help='riff key, e.g. "A minor"')
+    s.add_argument("--chords", default=None, help='chord chart, e.g. "Am | F | C G"')
     s.add_argument("--replace", action="store_true",
                    help="clear the track from --position before inserting")
     s.set_defaults(func=cmd_shred)
@@ -2439,6 +2488,8 @@ def build_parser():
     s = sub.add_parser("humanize",
                        help="add dynamics + micro-timing to an existing drum take")
     s.add_argument("--track", required=True, help="drum track name")
+    s.add_argument("--meter", default=None,
+                   help='the take\'s time signature, e.g. "7/8" or "7/8 2+2+3" (default 4/4)')
     s.add_argument("--item-index", type=int, default=None,
                    help="which item on the track (default: the only item)")
     s.add_argument("--amount", type=int, default=25,

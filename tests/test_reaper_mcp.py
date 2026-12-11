@@ -1907,3 +1907,39 @@ def test_cut_band_replace_clears_only_the_span_it_writes(root, monkeypatch):
     for p in clears:
         assert p["range"] == {"type": "time", "seconds": 30.0}
         assert p["length_seconds"] == 8.0  # 16 quarter notes at 120 BPM, not 600 s
+
+
+def test_insert_riff_passes_key_chords_and_meter_to_the_guitar_engine(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    guitar_skill(root)
+    live_heartbeat(root)
+    seen = fake_child(monkeypatch, stdout="shredgen: 14 notes", record=[])
+    fake_bridge(root, {"ok": True, "type": "insert_midi_file",
+                       "data": {"track": {"name": "gtr"}}})
+    resp = call("insert_riff", {"track": "gtr", "bars_text": "x.x.x.x.x.x.x.",
+                                "meter": "7/8", "key": "A minor", "chords": "Am"})
+    assert json.loads(result_text(resp))["ok"] is True
+    argv = seen[0]
+    for flag, want in (("--meter", "7/8"), ("--key", "A minor"), ("--chords", "Am")):
+        assert argv[argv.index(flag) + 1] == want
+
+
+def test_insert_riff_keys_part_runs_the_keys_engine(root, monkeypatch):
+    keys = os.path.join(root, "skills", "keys-apparatus")
+    os.makedirs(keys, exist_ok=True)
+    open(os.path.join(keys, "keysgen.py"), "w").close()
+    live_heartbeat(root)
+    seen = fake_child(monkeypatch, stdout="keysgen ok", record=[])
+    fake_bridge(root, {"ok": True, "type": "insert_midi_file",
+                       "data": {"track": {"name": "piano"}}})
+    resp = call("insert_riff", {"track": "piano", "part": "keys",
+                                "chords": "Am | F | C G", "pattern": "arp"})
+    body = json.loads(result_text(resp))
+    assert body["ok"] is True and body["part"] == "keys"
+    argv = seen[0]
+    assert argv[1].endswith("keysgen.py")
+    assert argv[argv.index("--bars") + 1] == "3"
+    assert argv[argv.index("--pattern") + 1] == "arp"
+    # keys needs a chart; nothing renders without one
+    resp = call("insert_riff", {"track": "piano", "part": "keys"})
+    assert resp["result"]["isError"] is True and "chords" in result_text(resp)

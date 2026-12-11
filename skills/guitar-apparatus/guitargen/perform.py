@@ -261,8 +261,9 @@ def perform(spec, map_name, *, seed=0x5152, is_bass=False):
     vel_table = art_vel(gm, style)
     ppq = int(spec.get("ppq", 480))
     steps_per_bar = int(spec.get("steps_per_bar", 16))
-    step_ticks = (ppq * 4) // steps_per_bar          # 16th grid -> ppq/4
-    bar_ticks = ppq * 4
+    num, den = spec.get("meter", (4, 4))              # bar = num/den of a whole note
+    bar_ticks = ppq * 4 * num // den
+    step_ticks = bar_ticks // steps_per_bar          # 16th grid -> ppq/4
     low = int(spec.get("low_string_override", gm["low_string"]))
     hits = sorted(spec["hits"], key=lambda h: h["step"])
     occupied = _occupied_steps(hits)

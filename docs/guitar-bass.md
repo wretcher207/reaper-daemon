@@ -17,8 +17,15 @@ python3 reaperd.py band --guitar-l argent-l --guitar-r argent-r \
   --bars-file riff.txt --dsl beat.dsl --tempo 146
 
 # one part at a time; --replace clears the track from --position first
-python3 reaperd.py shred --track argent-l --bars-file riff.txt --seed 101 --replace
-python3 reaperd.py shred --track nolly-bass-library --part bass --seed 303
+python3 reaperd.py shred --track argent-l --map argent_e --bars-file riff.txt --seed 101 --replace
+python3 reaperd.py shred --track nolly-bass-library --map argent_e --part bass --seed 303
+
+# a riff in 7/8 (14 cells a bar), in A minor, strumming a chord chart on * cells
+python3 reaperd.py shred --track gtr --map plain-guitar --bars-file riff.txt \
+  --meter 7/8 --key "A minor" --chords "Am | F | C G"
+
+# keys, pads or a string section from a chord chart
+python3 reaperd.py keys --track piano --chords "Am | F | C | G" --pattern arp
 ```
 
 MCP clients get the same write path as `insert_riff` (one part), `cut_band`

@@ -45,12 +45,32 @@ def _harmony(args, directives):
     return out
 
 
+def parse_meter(text):
+    """'7/8' -> ((7, 8), 14): the meter and its 16th-note steps per bar."""
+    try:
+        num, den = (int(x) for x in str(text).split("/"))
+    except ValueError:
+        raise ValueError(f"meter must look like 7/8, got {text!r}")
+    if not 1 <= num <= 32 or den not in (1, 2, 4, 8, 16):
+        raise ValueError(f"unsupported meter {text!r}")
+    return (num, den), 16 * num // den
+
+
 def _guitar_spec(args, guitar_map, override=None):
+    if args.meter and args.meter != "4/4" and not args.bars_file:
+        raise ValueError("--meter needs --bars-file: the built-in riffs are 4/4")
     if args.bars_file:
         bars, directives = riffs.read_riff_text(
             Path(args.bars_file).read_text(encoding="utf-8"))
-        return make_spec(bars, guitar_map, tempo=args.tempo,
-                         **_harmony(args, directives))
+        extra = {}
+        if args.meter and args.meter != "4/4":
+            meter, steps = parse_meter(args.meter)
+            extra = {"steps_per_bar": steps}
+        spec = make_spec(bars, guitar_map, tempo=args.tempo,
+                         **_harmony(args, directives), **extra)
+        if extra:
+            spec["meter"] = meter
+        return spec
     harmony = _harmony(args, {})
     if args.riff in ("demo", "dropcs") and (harmony or override):
         # A built-in riff in another key / over a chart / on another guitar.
@@ -90,6 +110,9 @@ def main(argv=None):
                     help="guitar MIDI root to derive the bass from, when --part bass. "
                          "Ignored when --low-string is also set.")
     ap.add_argument("--tempo", type=int, default=120)
+    ap.add_argument("--meter", default=None,
+                    help="time signature N/D for a --bars-file riff (default 4/4); "
+                         "each bar is then 16*N/D sixteenth-note cells, e.g. 14 in 7/8")
     ap.add_argument("--key", default=None,
                     help="key of the riff, e.g. 'A minor', 'F# dorian', 'Bb'. Melodic "
                          "cells become scale degrees and the root moves to the tonic. "
@@ -131,7 +154,8 @@ def main(argv=None):
         print(f"error: {str(exc).strip()}", file=sys.stderr)
         return 2
 
-    data = write_smf(events, ppq=int(spec.get("ppq", 480)), tempo=args.tempo)
+    data = write_smf(events, ppq=int(spec.get("ppq", 480)), tempo=args.tempo,
+                     meter=tuple(spec.get("meter", (4, 4))))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(data)

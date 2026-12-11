@@ -309,6 +309,8 @@ def bass_from_guitar(spec, bass_map=None):
            "phrase_bars": spec.get("phrase_bars", 4)}
     if spec.get("tempo") is not None:
         out["tempo"] = spec["tempo"]
+    if "meter" in spec:
+        out["meter"] = spec["meter"]
     return out
 
 

@@ -32,7 +32,7 @@ def _vlq(n):
     return bytes(b)
 
 
-def write_smf(events, ppq=480, tempo=120):
+def write_smf(events, ppq=480, tempo=120, meter=(4, 4)):
     """Serialize events to SMF bytes.
 
     Note events become an on/off pair; CC events a single message. At one tick,
@@ -80,7 +80,8 @@ def write_smf(events, ppq=480, tempo=120):
 
     trk = bytearray()
     trk += _vlq(0) + bytes([0xFF, 0x51, 0x03]) + struct.pack(">I", us_per_qn)[1:]
-    trk += _vlq(0) + bytes([0xFF, 0x58, 0x04, 4, 2, 24, 8])
+    num, den = meter
+    trk += _vlq(0) + bytes([0xFF, 0x58, 0x04, num, den.bit_length() - 1, 24, 8])
     prev = 0
     for tick, _order, status, d1, d2 in msgs:
         dt = tick - prev; prev = tick

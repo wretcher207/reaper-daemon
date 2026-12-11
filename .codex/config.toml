@@ -1,0 +1,3 @@
+[mcp_servers.reaper]
+command = "python"
+args = ['C:\Users\David\workspace\reaper-daemon\reaper_mcp.py']
