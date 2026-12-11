@@ -52,16 +52,23 @@ rep = verify.replace_section(send, "Guitar L", artic.to_events(ev), bpm=140,
 
 | File | Does |
 | --- | --- |
-| `composer/artic.py` | token DSL -> keyswitches, lengths, velocities, overlap clamp |
+| `composer/artic.py` | loads `instruments/maps/*.json`; token DSL -> keyswitches, lengths, velocities, overlap clamp |
 | `composer/cymbals.py` | phrase rotation, downbeats, guitar-accent hits, chokes, golden rule |
 | `composer/measure.py` | temporary probe item + solo + capture + FFT; always cleans up |
 | `composer/history.py` | `recent(n=10)` compact tail, `append_song(**fields)` capped line; `songs/history.jsonl` (gitignored user data) |
 | `composer/verify.py` | scoped delete, insert, read-back checks, L/R differ |
 | `tests/test_composer.py` | offline tests (`python -m pytest skills/composing-workflow/tests`) |
 
-`artic` is the only Argent/Umansky keyswitch, palm-mute, length and pitch-offset
-table. `guitargen.maps` / `perform` import it; shred and band do not keep a
-second copy. `artic.EXAMPLE_RIG` holds offsets measured on ONE user's patches
+The instrument files in `instruments/maps/` (argent, umansky, nolly,
+plain-guitar, plain-bass; user files in `instruments/maps/user/` win by name)
+are the single source for keyswitches, velocity splits, palm-mute bands,
+ranges and pitch offsets. `artic` loads them and `guitargen.maps` / `perform`
+go through `artic`; nothing keeps a second copy. The 12 ms hold / 3 ms clamp
+come from the active style's `guitar` section. `render(..., instrument=)`
+takes any map name; another library is added with `skills/instrument-setup`.
+`render(..., key="F# minor")` reads note letters as absolute sounding names
+(offset applied, root = the lowest playable tonic); without `key` they stay
+relative to a root called E. `artic.EXAMPLE_RIG` holds offsets measured on ONE user's patches
 (Argent pitch_offset -3, Umansky label_offset 0 / scientific -12). They are not
 library facts. Nolly's 0 is UNVERIFIED. Re-measure on every rig and pass
 `root=` explicitly. `render` without `root=` uses `default_root`, so an Umansky

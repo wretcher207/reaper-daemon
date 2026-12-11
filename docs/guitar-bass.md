@@ -39,6 +39,7 @@ bar are visual only.
 | `_` | tie the previous note through this step |
 | `~` | slide into the next note |
 | `E F G A B C D` | chord cells, uppercase, key of E. Each fires Power Chord Sustain. |
+| `*` | the chord chart's chord at this step, as a real voicing |
 | `s 3 a 5 6 7 h` | lead scale tones, single ringing notes over the chords |
 | `m n v f k` | palm-muted melody notes that walk between the low-E anchors |
 | `r 2 t 9 j` | dissonant palm-muted ring clusters against the root |
@@ -47,6 +48,30 @@ Ties and slides are what stop a riff sounding stabby. Chugs also carry under
 the palm for up to two steps instead of being cut short. Case matters: `B`
 is a chord, `b` is a tritone. The full token table, with the reasoning
 behind each one, is in `skills/guitar-apparatus/SKILL.md`.
+
+### Keys and chords
+
+Two optional lines at the top of a riff file (or the `--key` / `--chords`
+flags, which win):
+
+```text
+@key A minor
+@chords Am | F | C G | E7
+*_______x.x.n_f_
+*___*___x.x.*___
+```
+
+`@key` takes any root with `#` or `b` and major, minor, dorian, phrygian,
+lydian, mixolydian, locrian or harmonic minor. The riff root moves to the
+note that sounds the tonic, and the melodic cells become scale degrees of the
+key (`n` is the 3rd, `k` the 7th, and so on). `@chords` is a per-bar chart:
+`|` between bars, chords in a bar split it evenly, `.` holds, `%` repeats a
+bar, a short chart loops. Symbols: major, `m`, `5`, `7`, `maj7`, `m7`, `dim`,
+`aug`, `sus2`, `sus4`, `add9`, `6`, `m6`, `9`, and `/bass`. The `*` cell plays
+the chord as a real guitar voicing inside the instrument's range, close to
+the previous chord; a `5` chord on Argent uses its power-chord keyswitch. The
+bass follows the chord roots (or the slash bass). A riff with neither line
+renders exactly as before.
 
 ## Dynamics
 
@@ -58,18 +83,27 @@ Double tracking is two performances, not a copy: same riff, different
 
 ## Instrument maps
 
-Tuning and keyswitch maps live in `skills/guitar-apparatus/guitargen/maps.py`
-and are checked against the instruments' own manuals.
+Each library is one JSON file in `instruments/maps/`: role, range, strings,
+keyswitches, velocity splits, palm-mute bands, articulation tags, slide and
+legato behaviour, pitch offsets (with an unverified flag) and the manual
+pages behind them. Your own files go in `instruments/maps/user/` (not
+committed) and win over a shipped file with the same name. To add a library,
+follow `skills/instrument-setup/SKILL.md`: it measures the sounding pitch,
+records the keyswitches from the manual, validates and saves the file, and
+test-renders a bar.
 
 | Map | Instrument |
 | --- | --- |
 | `argent_e`, `argent_csharp` | Shreddage 3.5 Argent, 9-string |
 | `nolly_e`, `nolly_csharp` | GGD Nolly bass (plain notes) |
 | `umansky_b`, `umansky_csharp` | Submission Audio Umansky bass |
+| `plain-guitar`, `plain-bass` | any sampler played as plain notes, standard tuning |
 
-Keyswitch pitches, palm-mute bands, the 12 ms / 3 ms length rules and the
-pitch offsets live in `skills/composing-workflow/composer/artic.py`. The maps
-import that module; they do not keep a second copy. Argent's measured
+`--instrument-map NAME` on `shredgen.py` picks a file for one render (a name or
+a path to a `.json`). The 12 ms / 3 ms length rules, the default chug and the
+open-note velocity bands are taste: they come from the active style's `guitar`
+section (`metal` is the original sound; `neutral` plays open notes softer).
+`composer.artic` loads the files; nothing keeps a second copy. Argent's measured
 `pitch_offset` is -3 (MIDI 28 sounds C#1). Umansky's label offset is 0 and its
 scientific offset is -12, so the matching bass note for Argent 28 is 37.
 Nolly's offset 0 is UNVERIFIED. Bass roots are derived from the guitar's
