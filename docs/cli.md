@@ -24,8 +24,9 @@ and Linux.
 | `jam` | drum DSL from stdin to the selected track |
 | `humanize --track Drums [--amount 0-100] [--follow-lead] [--dry-run]` | humanize an existing drum take |
 | `transcribe start\|status\|insert\|configure` | [transcribe an audio item into drum MIDI](transcription.md) using an optional local runtime |
-| `shred --track T [--part guitar\|bass] [--bars-file riff.txt] [--seed N]` | render a guitar or bass riff |
-| `band` | two guitars, bass, and drums in one command |
+| `shred --track T [--part guitar\|bass] [--bars-file riff.txt] [--map M] [--seed N]` | render a guitar or bass riff |
+| `band [--guitar-l T --guitar-r T --bass T --drums T --map M]` | two guitars, bass, and drums in one command |
+| `style [<name>]` | show the active [style](styles.md) and the ones installed, or switch |
 | `list-maps` | available drum-kit maps |
 | `discover-map <track> [--save <name>]` | build a kit map from a track's note names |
 | `add-map <name> --file <map.json>` | add a kit map by hand (or `--roles '{...}'`, or stdin) |
@@ -66,6 +67,12 @@ cursor. Override with `--start`. To compare two runs of the same spot, pass
 the same `--start` and `--seconds` to both. Output labels its `metrics_source`
 (`postmortem` or `render_stats`) and its capture scope. A full-mix fallback
 is reported as such, never as per-track evidence.
+
+**Styles.** Track and map names that `band` and `shred` leave out come from
+the active [style](styles.md). The shipped default, `neutral`, sets none, so
+name them or switch with `reaperd.py style metal` (the original author's rig).
+`--replace` and `band` clear only the span the new take covers, not the rest
+of the track.
 
 Drum, guitar, and verify commands have their own pages:
 [Drums](drums.md), [Guitar and bass](guitar-bass.md), [Verify](verify.md).

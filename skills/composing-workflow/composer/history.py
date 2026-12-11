@@ -5,8 +5,13 @@ the user's data). Lines are capped; recent() reads only the file tail, never
 the whole file.
 
     from composer import history
+    history.required()               # True when the active style keeps history
     print(history.recent())          # before planning: last 10, one line each
     history.append_song(title="...", key="C# minor", bpm=140, ...)  # after verify
+
+The history step is part of a style, not of the daemon: it is mandatory when
+the active style (styles.py) has "song_history": true, as the metal style does.
+Under a style without it the functions still work; nothing requires them.
 """
 import datetime
 import json
@@ -25,6 +30,15 @@ def _clip(v, n=FIELD_MAX):
         v = "; ".join(str(x) for x in v)
     v = " ".join(str(v).split())
     return v if len(v) <= n else v[: n - 1] + "~"
+
+
+def required(bridge_root=ROOT):
+    """True when the active style makes the history step mandatory."""
+    import sys
+    if bridge_root not in sys.path:
+        sys.path.insert(0, bridge_root)
+    import styles  # an unreadable style raises: fix it rather than guess
+    return bool(styles.load(bridge_root=bridge_root).get("song_history"))
 
 
 def append_song(path=DEFAULT_PATH, **song):
