@@ -337,6 +337,10 @@ eq(rd(fresh_cmd, true, false, tnow), "skip", "existing outbox reply skips requeu
 eq(rd(stale_cmd, false, true, tnow), "skip", "archive entry skips requeue")
 eq(rd('{"id":"c"}', false, false, tnow), "requeue", "unknown age keeps old behavior")
 eq(rd(nil, false, false, tnow), "requeue", "unreadable file keeps old behavior")
+-- 2026-12-11: a command that takes REAPER down used to re-run at every launch.
+eq(rd(fresh_cmd, false, false, tnow, true), "discard", "a second stranding is not re-run")
+eq(rd('{"id":"c"}', false, false, tnow, true), "discard", "no created_at no longer means forever")
+eq(rd(fresh_cmd, true, false, tnow, true), "skip", "an existing reply still wins over the retry mark")
 ok(pca(fresh_cmd) ~= nil, "created_at parses")
 ok(math.abs(pca(fresh_cmd) - (tnow - 60)) <= 1, "created_at epoch is faithful")
 eq(pca('{"id":"c"}'), nil, "missing created_at is nil")
@@ -671,6 +675,8 @@ B.config.allow_risk_level_3 = false
 ok(not B.gate.allows("allow_project_save"),
    "...and the fallback is what decides it")
 
+ok(B.gate.hint("allow_audio_writes"):find('"allow_audio_writes": true', 1, true) ~= nil,
+   "the hint also names the config edit, for installs without setup/install.py (ReaPack)")
 ok(B.gate.hint("allow_audio_writes"):find("--allow-audio-writes", 1, true) ~= nil,
    "the refusal hint names the installer flag that fixes it")
 
@@ -2243,6 +2249,14 @@ B.config.allow_audio_writes = nil
 local blocked = refuse(H.run_action, { command_id = 40026 }, "ACTION_BLOCKED")
 ok(blocked:find("--allow-project-save", 1, true) ~= nil, "the save block names the save gate")
 refuse(H.run_action, { command_id = 41824 }, "ACTION_BLOCKED")
+-- 2026-12-11: the gate list was six ids, so these all sidestepped it.
+refuse(H.run_action, { command_id = 40897 }, "ACTION_BLOCKED")  -- File: Save all projects
+refuse(H.run_action, { command_id = 41207 }, "ACTION_BLOCKED")  -- Render all queued renders
+refuse(H.run_action, { command_id = 42317 }, "ACTION_BLOCKED")  -- bounce live output
+refuse(H.run_action, { command_id = 40877 }, "ACTION_BLOCKED")  -- freeze (from the id run)
+refuse(H.run_action, { command_id = 42594 }, "ACTION_BLOCKED")  -- last stem-render id in the run
+refuse(H.run_action, { command_id = 40668 }, "ACTION_REFUSED")  -- Stop (DELETE all recorded media)
+refuse(H.run_action, { command_id = 40098 }, "ACTION_REFUSED")  -- Clean current project directory
 local before = #ran
 B.config.allow_project_save = true
 ACTIONS[#ACTIONS + 1] = { 40026, "File: Save project" }

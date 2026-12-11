@@ -128,12 +128,38 @@ local ACTION_GATES = {
   [40026] = "allow_project_save",  -- File: Save project
   [40022] = "allow_project_save",  -- File: Save project as...
   [41895] = "allow_project_save",  -- File: Save new version of project
+  [40897] = "allow_project_save",  -- File: Save all projects
+  [40394] = "allow_project_save",  -- File: Save project as template...
+  [42332] = "allow_project_save",  -- File: Save project and render RPP-PROX
   [40015] = "allow_audio_writes",  -- File: Render project to disk...
   [41824] = "allow_audio_writes",  -- File: Render project, using the most recent render settings
   [42230] = "allow_audio_writes",  -- ...same, auto-close render dialog
+  [41855] = "allow_audio_writes",  -- ...same, with a new target file name
+  [41823] = "allow_audio_writes",  -- File: Add project to render queue
+  [41207] = "allow_audio_writes",  -- Render all queued renders
+  [40017] = "allow_audio_writes",  -- File: Save live output to disk (bounce)...
+  [42317] = "allow_audio_writes",  -- ...same, most recent bounce settings
+  [40601] = "allow_audio_writes",  -- Item: Render items to new take (preserve source type)
+  [41999] = "allow_audio_writes",  -- Item: Render items to new take
+  [41890] = "allow_audio_writes",  -- Region render matrix: Render master mix for all regions
+  [41891] = "allow_audio_writes",  -- Region render matrix: Render all tracks for all regions
+  [41892] = "allow_audio_writes",  -- Region render matrix: Render only selected tracks
 }
+-- The other renders that write audio files, in runs (ids read from a live
+-- REAPER 7 action list, 2026-12-11): stem renders, freezes, apply-FX-to-items.
+-- Glue is left out on purpose: it is undoable and gluing MIDI writes no file.
+for _, id in ipairs({
+  40405, 40537, 40788, 40789, 40892, 40893,          -- render tracks to stem tracks
+  41716, 41717, 41718, 41719, 41720, 41721,          -- ...selected area
+  42413, 42414, 42415, 42416, 42417, 42418,          -- ...2nd pass
+  42589, 42590, 42591, 42592, 42593, 42594,          -- ...multichannel, parent send only
+  40877, 40901, 41223,                               -- freeze tracks
+  40209, 40361, 41993, 42685, 42687,                 -- apply track/take FX to items
+}) do ACTION_GATES[id] = "allow_audio_writes" end
 local ACTION_REFUSED = {
   [40004] = "File: Quit REAPER would take the bridge down with it",
+  [40668] = "Transport: Stop (DELETE all recorded media) deletes recorded files and cannot be undone",
+  [40098] = "File: Clean current project directory deletes files from disk",
 }
 
 local function resolve_action(p)
