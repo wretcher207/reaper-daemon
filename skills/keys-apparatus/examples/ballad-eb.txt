@@ -1,0 +1,5 @@
+# Ballad in Eb, 6/8, Roman numerals. Render:
+#   python keysgen.py --chords-file examples/ballad-eb.txt --key Eb --meter 6/8 \
+#     --pattern ballad --range A0-C8 --dynamic mp --roll --out ballad.mid
+I | vi | IV | V7
+I | iii7 vi | ii7 V7/V | V7sus4:3 V7:3
