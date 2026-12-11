@@ -8,6 +8,14 @@ stale heartbeat inside the first minute is not a failure. Wait, then run
 `bridge/heartbeat.json` exists and that the bridge action is loaded
 (see [Install](install.md)).
 
+## Where startup messages go
+
+The auto-start block that `setup/install.py` writes never opens the ReaScript
+console. If the bridge file is missing or fails to load at launch, the reason
+goes to `logs/startup.log` in the repository. A bridge that is already running
+is normal and is not logged. Installs from before 3.24.0 pick this up when you
+re-run the installer.
+
 ## A capture comes back silent or quiet
 
 REAPER has a preference, **Preferences > Audio > "set media items offline
