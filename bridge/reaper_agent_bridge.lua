@@ -113,10 +113,10 @@ local function load_config()
     -- Absent is the first run. Any other open failure (permissions, a lock)
     -- must not be "fixed" by writing defaults over the user's file.
     local probe, err = io.open(CONFIG_PATH, "rb")
-    if probe then probe:close() end
+    if probe then probe:close(); err = "it opens but cannot be read" end
     if err and not tostring(err):lower():find("no such file", 1, true) then
       local broken = default_config()
-      broken._error = "cannot open the file: " .. tostring(err)
+      broken._error = "cannot read the file: " .. tostring(err)
       return broken
     end
   end
