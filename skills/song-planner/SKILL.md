@@ -1,6 +1,6 @@
 ---
 name: song-planner
-description: Plan a whole song (form, bars, tempo, key or tuning, drum feel, riffs, extra layers) as a song sheet, get the person's approval, then draft drums, guitars, bass and layers into a new REAPER project tab. Use when someone wants a song started from a written brief, from a riff they played, or from the structure of a reference song.
+description: Plan a whole song (form, bars, tempo, meter, key or tuning, drum feel, riffs, chord parts like keys or pads, extra layers) as a song sheet, get the person's approval, then draft drums, guitars, bass and layers into a new REAPER project tab. Use when someone wants a song started from a written brief, from a riff they played, or from the structure of a reference song.
 ---
 
 # Song planner
@@ -21,9 +21,10 @@ and a clean draft are the means. The order is fixed and never skipped:
    `humanize`, `insert_midi_events`), not by redrafting the whole song.
 
 The sheet format and the drafting steps are in `docs/song-planner.md`. The
-engines underneath are `skills/drum-apparatus` (drum DSL) and
-`skills/guitar-apparatus` (16-cell riff notation). Read the relevant one before
-writing drum lanes or riff bars.
+engines underneath are `skills/drum-apparatus` (drum DSL),
+`skills/guitar-apparatus` (riff notation) and `skills/keys-apparatus` (chord
+charts for keys, pads, strings and other chord parts). Read the relevant one
+before writing drum lanes, riff bars or chord parts.
 
 ## No house style
 
@@ -67,19 +68,26 @@ Put the reference and what you took from it in `source.detail`.
 
 ## Writing the sheet
 
-- 4/4 and one tempo per song are hard limits of the engines right now. If the
-  person wants a meter or tempo change, say so before planning around it.
+- One meter and one tempo per song. Any `N/D` meter works (3/4, 6/8, 7/8, ...);
+  a bar holds N*16/D cells, so a 7/8 riff bar has 14. A mid-song meter or tempo
+  change can't be drafted yet; say so before planning around it.
 - `parts` names instruments from the library. An instrument without a saved
   chain still drafts its MIDI, but the track will be silent until the sound
   is loaded and saved (`reaperd.py instrument save`). Tell the person that.
 - Drum lanes: lane names and cells per `skills/drum-apparatus`. `feel` sets the
   dynamic center (`ppp`..`fff`); the engine applies humanizing and the golden
   rule, so don't hand-write velocities for drums.
-- Riff bars: exactly 16 cells each; a section's riff repeats to fill its bars.
+- Riff bars: exactly one bar's cells each (16 in 4/4); a section's riff repeats
+  to fill its bars.
   Bass follows the guitar riff (its roots), so a section where only bass plays
   can't be expressed yet. Say so if the idea needs it.
-- Layers (pads, leads, textures): notes in beats from the section start. Check
-  register against the instrument's range and the guitars' low end.
+- Chord parts (keys, pad, strings, synth, organ, ...): name the instrument in
+  `parts`, write the section's `chords`, and give each section that plays it a
+  `parts` entry with a `pattern` and, if it matters, `voicing`, `range` and
+  `dynamic`. Ask about the voicing and register rather than picking for them.
+- Layers (leads, textures, anything hand-written): notes in beats from the
+  section start. Check register against the instrument's range and the guitars'
+  low end.
 - `check` must pass before `show`. Fix every listed problem; don't argue with it.
 
 ## After the draft

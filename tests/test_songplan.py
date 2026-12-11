@@ -46,7 +46,8 @@ def test_good_sheet_has_no_problems():
 
 @pytest.mark.parametrize("mutate,expect", [
     (lambda s: s.update(tempo=12), "tempo"),
-    (lambda s: s.update(meter="7/8"), "4/4"),
+    (lambda s: s.update(meter="7/3"), "meter"),
+    (lambda s: s.update(meter="4-4"), "meter"),
     (lambda s: s.update(title=""), "title"),
     (lambda s: s.update(sections=[]), "at least one section"),
     (lambda s: s["parts"].update(drums="no-such-kit"), "no instrument named"),
@@ -69,7 +70,7 @@ def test_problems_are_named(mutate, expect):
 
 
 def test_check_reports_every_problem_at_once():
-    s = sheet(tempo=12, meter="5/4")
+    s = sheet(tempo=12, meter="5/3")
     s["sections"][0]["feel"] = "loud"
     assert len(sp.check(s, REPO)) >= 3
 
@@ -82,7 +83,7 @@ def test_structure_tiles_and_offsets():
     assert bars == [sp.REST_BAR, sp.REST_BAR, "Xxx.Xx.xXx.xXxx.", "Xx_.mx.xXx.v_k_.",
                     "Xxx.Xx.xXx.xXxx.", sp.REST_BAR]
     dsl = sp.drum_dsl(s)
-    assert dsl.startswith("@tempo 140\n[intro-1] bars=2 feel=mf")
+    assert dsl.startswith("@meter 4/4\n@tempo 140\n[intro-1] bars=2 feel=mf")
     assert "[outro-3] bars=1 feel=mf\ngrid 16\nkick | ................ |" in dsl
     ev = sp.layer_events(s, "pad")
     assert [(e["time"], e["duration"], e["pitch"]) for e in ev] == [(0, 8, 40), (10, 4, 43)]
@@ -104,9 +105,13 @@ def test_generators_render_the_combined_song(tmp_path):
     dsl.write_text(sp.drum_dsl(s), encoding="utf-8")
     riff = tmp_path / "riff.txt"
     riff.write_text("\n".join(sp.riff_bars(s)) + "\n", encoding="utf-8")
-    r = subprocess.run([sys.executable, os.path.join(REPO, "skills", "drum-apparatus",
-                        "groovegen.py"), "--dsl", str(dsl), "--map", "RS Monarch",
-                        "--out", str(tmp_path / "d.mid")], capture_output=True, text=True)
+    drum = [sys.executable, os.path.join(REPO, "skills", "drum-apparatus", "groovegen.py"),
+            "--dsl", str(dsl), "--map", "RS Monarch", "--out", str(tmp_path / "d.mid")]
+    r = subprocess.run(drum, capture_output=True, text=True)
+    if r.returncode and "@meter" in r.stderr:
+        # A drum engine from before @meter: the 4/4 body must still render.
+        dsl.write_text(sp.drum_dsl(s).split("\n", 1)[1], encoding="utf-8")
+        r = subprocess.run(drum, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     for part in ("guitar", "bass"):
         r = subprocess.run([sys.executable, os.path.join(REPO, "skills", "guitar-apparatus",
@@ -212,3 +217,181 @@ def test_draft_with_a_rig_sends_drum_midi_to_its_play_track(tmp_path, monkeypatc
     assert "drums" not in [p["name"] for k, p in log if k == "add_track"]
     assert render.calls[0][1]["track"] == {"target_track_guid": "{rig-monarch}"}
     assert not any("drums:" in p for p in rep["problems"])
+
+
+# --- meters ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("meter,steps,beats", [
+    ("4/4", 16, 4), ("3/4", 12, 3), ("6/8", 12, 3), ("12/8", 24, 6),
+    ("5/4", 20, 5), ("7/8", 14, 3.5), ("2/4", 8, 2)])
+def test_meters_set_steps_per_bar_and_the_drum_header(meter, steps, beats):
+    s = sheet(meter=meter)
+    for sec in s["sections"]:
+        sec.pop("layers", None)
+        if "drums" in sec:
+            sec["drums"] = {"lanes": {"kick": "X" + "." * (steps - 1),
+                                      "snare": "." * (steps // 2) + "X" + "." * (steps - steps // 2 - 1)}}
+        if "riff" in sec:
+            sec["riff"] = ["X" + "x" * (steps - 1)]
+    s["parts"]["layers"] = {}
+    assert sp.check(s, REPO) == []
+    assert sp.steps_per_bar(s) == steps and sp.bar_beats(s) == beats
+    dsl = sp.drum_dsl(s).splitlines()
+    assert dsl[0] == f"@meter {meter}" and dsl[1] == "@tempo 140"
+    assert f"grid {steps}" in dsl
+    assert f"kick | {'.' * steps} |" in dsl  # the resting outro
+    assert sp.riff_bars(s)[-1] == "." * steps
+
+
+def test_riff_bar_length_follows_the_meter():
+    s = sheet(meter="7/8")  # the 16-cell riff no longer fits a 14-step bar
+    assert any("riff" in p for p in sp.check(s, REPO))
+
+
+def test_layer_offsets_follow_the_meter():
+    s = sheet(meter="6/8")
+    s["sections"][0]["layers"]["pad"][0]["duration"] = 6
+    ev = sp.layer_events(s, "pad")
+    assert [e["time"] for e in ev] == [0, 2 * 3 + 2]
+
+
+def test_draft_writes_the_meter_and_hands_it_to_the_riff_engine(tmp_path):
+    s = sheet(meter="6/8")
+    for sec in s["sections"]:
+        sec.pop("layers", None)
+        if "drums" in sec:
+            sec["drums"] = {"lanes": {"kick": "X..........."}}
+        if "riff" in sec:
+            sec["riff"] = ["Xxx.Xx.xXx.x"]
+    s["parts"].pop("layers")
+    log, render = [], FakeRender()
+    sp.draft(sp.approve(s), REPO, fake_sender(log), render=render, out_dir=str(tmp_path))
+    marker = [p for k, p in log if k == "set_tempo_marker"]
+    assert marker == [{"position": {"type": "bar", "bar": 1}, "bpm": 140,
+                       "numerator": 6, "denominator": 8}]
+    assert render.calls[0][1]["dsl_text"].startswith("@meter 6/8\n")
+    assert all(kw["meter"] == "6/8" for name, kw in render.calls[1:])
+
+
+# --- chord parts (keys engine) -----------------------------------------------------
+
+def keys_sheet(**changes):
+    s = sheet(**changes)
+    s["parts"]["keys"] = "nolly-bass"  # any catalog instrument stands in
+    s["sections"][0]["chords"] = "Em | C"
+    s["sections"][0]["parts"] = {"keys": {"pattern": "pad", "voicing": "spread"}}
+    s["sections"][1]["parts"] = {"keys": {"pattern": "arp", "chords": "Em | D", "range": "48-72",
+                                         "dynamic": "mp"}}
+    return s
+
+
+@pytest.fixture
+def keys_installed(tmp_path, monkeypatch):
+    engine = tmp_path / "keysgen.py"
+    engine.write_text("# fake keys engine\n")
+    monkeypatch.setattr(sp, "keys_engine", lambda root: str(engine))
+    return engine
+
+
+def test_chord_parts_check_clean(keys_installed):
+    assert sp.check(keys_sheet(), REPO) == []
+    assert "+keys (pad, spread)" in sp.render_text(keys_sheet())
+
+
+def test_chord_parts_need_the_engine(tmp_path, monkeypatch):
+    monkeypatch.setattr(sp, "keys_engine", lambda root: str(tmp_path / "none.py"))
+    assert any("keys engine" in p for p in sp.check(keys_sheet(), REPO))
+
+
+@pytest.mark.parametrize("mutate,expect", [
+    (lambda s: s["sections"][0]["parts"]["keys"].update(pattern="waltz"), "pattern must be"),
+    (lambda s: s["sections"][0].pop("chords"), "chord chart"),
+    (lambda s: s["sections"][0]["parts"].update(organ={}), "not a chord part"),
+    (lambda s: s["sections"][1]["parts"]["keys"].update(range="90-40"), "range"),
+    (lambda s: s["sections"][1]["parts"]["keys"].update(dynamic="loud"), "dynamic"),
+    (lambda s: s["sections"][1]["parts"]["keys"].update(octave=2), "unknown setting"),
+    (lambda s: s["parts"].update(organ="no-such-organ"), "no instrument named"),
+    (lambda s: s["parts"]["layers"].update(keys="nolly-bass"), "both a chord part"),
+])
+def test_chord_part_problems_are_named(keys_installed, mutate, expect):
+    s = keys_sheet()
+    mutate(s)
+    assert any(expect in p for p in sp.check(s, REPO)), sp.check(s, REPO)
+
+
+def test_existing_sheets_have_no_chord_parts():
+    assert sp.chord_parts(sheet()) == {}
+
+
+def test_draft_renders_each_chord_section_through_the_keys_engine(tmp_path, keys_installed):
+    calls = []
+
+    class Render(FakeRender):
+        def render_keys(self, br, **kw):
+            calls.append(kw)
+            return 0, "ok"
+
+    s = keys_sheet(key="E phrygian")
+    log = []
+    sp.draft(sp.approve(s), REPO, fake_sender(log), render=Render(), out_dir=str(tmp_path))
+    assert "keys" in [p["name"] for k, p in log if k == "add_track"]
+    assert [(c["chords"], c["bars"], c["pattern"], c["position"]["bar"]) for c in calls] == [
+        ("Em | C", 2, "pad", 1), ("Em | D", 3, "arp", 3)]
+    assert calls[0]["key"] == "E" and calls[0]["mode"] == "phrygian"
+    assert calls[0]["meter"] == "4/4" and calls[0]["voicing"] == "spread"
+    assert calls[1]["note_range"] == "48-72" and calls[1]["dynamic"] == "mp"
+    assert calls[0]["dynamic"] == "mf"  # the section's feel when the part says none
+
+
+def test_render_keys_builds_the_engine_command_line(tmp_path, monkeypatch):
+    import reaperd
+    root = tmp_path
+    (root / "skills" / "keys-apparatus").mkdir(parents=True)
+    (root / "skills" / "keys-apparatus" / "keysgen.py").write_text("# fake\n")
+    seen = []
+
+    class Proc:
+        returncode, stdout, stderr = 0, "keysgen: 12 notes", ""
+
+    monkeypatch.setattr(reaperd.subprocess, "run", lambda argv, **kw: seen.append(argv) or Proc())
+    sent = []
+    rc, msg = reaperd.render_keys(
+        str(root), track={"target_track_name": "pad"}, chords="Am | F | C | G", bars=8,
+        pattern="pad", meter="6/8", key="A", mode="aeolian", voicing="spread",
+        note_range="48-72", tempo=90, seed=7, dynamic="mp",
+        position={"type": "bar", "bar": 9},
+        sender=lambda kind, payload, ms: sent.append((kind, payload)) or {"ok": True})
+    assert rc == 0, msg
+    argv = seen[0]
+    assert argv[1].endswith("keysgen.py")
+    opts = dict(zip(argv[2::2], argv[3::2]))
+    assert opts == {"--chords": "Am | F | C | G", "--meter": "6/8", "--bars": "8",
+                    "--pattern": "pad", "--out": opts["--out"], "--key": "A",
+                    "--mode": "aeolian", "--voicing": "spread", "--range": "48-72",
+                    "--tempo": "90", "--seed": "7", "--dynamic": "mp"}
+    assert sent[0][0] == "insert_midi_file"
+    assert sent[0][1]["position"] == {"type": "bar", "bar": 9}
+
+
+def test_render_keys_fails_clearly_without_the_engine(tmp_path):
+    import reaperd
+    rc, msg = reaperd.render_keys(str(tmp_path), track="pad", chords="Am", bars=1,
+                                  pattern="pad", sender=lambda *a: {"ok": True})
+    assert rc == 1 and "keys engine not found" in msg
+
+
+# --- style defaults ---------------------------------------------------------------
+
+def test_neutral_style_has_no_guitar_map_fallback(monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "neutral")
+    s = sheet()
+    s["parts"]["guitar_l"] = s["parts"]["guitar_r"] = "nolly-bass"  # no guitar map
+    assert sp.guitar_map_for(s, sp.inst.load_library(REPO), REPO) is None
+    assert any("riffs need a guitar map" in p for p in sp.check(s, REPO))
+
+
+def test_metal_style_keeps_argent_e_as_the_fallback(monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    s = sheet()
+    s["parts"]["guitar_l"] = s["parts"]["guitar_r"] = "nolly-bass"
+    assert sp.guitar_map_for(s, sp.inst.load_library(REPO), REPO) == "argent_e"

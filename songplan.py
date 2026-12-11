@@ -7,21 +7,26 @@ A sheet is JSON (see docs/song-planner.md for the full format):
    "source": {"kind": "brief|riff|reference", "detail": "..."},
    "parts": {"drums": "monarch-drums", "guitar_l": "argent-l",
              "guitar_r": "argent-r", "bass": "nolly-bass",
-             "layers": {"pad": "dark-pad"}},
+             "pad": "dark-pad", "keys": "grand-piano",
+             "layers": {"lead": "saw-lead"}},
    "sections": [
      {"name": "intro", "bars": 8, "energy": 2, "feel": "mf",
-      "description": "...", "chords": "E5 | F5 | ...",
+      "description": "...", "chords": "Em | C | D | Em",
       "drums": {"grid": 16, "lanes": {"kick": "X...", "snare": "....X..."}},
       "riff": ["Xxx.Xx.xXx.xXxx.", "..."],
-      "layers": {"pad": [{"time": 0, "duration": 16, "pitch": 40, "velocity": 90}]},
+      "parts": {"pad": {"pattern": "pad", "voicing": "spread"}},
+      "layers": {"lead": [{"time": 0, "duration": 16, "pitch": 64, "velocity": 90}]},
       "wildcard": false}]}
 
 The flow is fixed: check -> show -> (person approves) -> approve -> draft.
 `draft` refuses a sheet whose content changed since it was approved, and writes
 only into a NEW project tab, so an open song is never touched.
 
-Limits inherited from the generators: 4/4 only and one tempo per song. The
-drum grid and riff grid are 16 steps per bar for riffs; drum grids may vary.
+Any N/D meter (denominator 2, 4, 8 or 16) and one tempo per song (quarter-note
+BPM). A bar holds N*16/D steps, so riff bars and the default drum grid are 16
+cells in 4/4, 12 in 3/4 and 6/8, 14 in 7/8. Every part in `parts` other than
+drums, guitar_l, guitar_r, bass and layers is a chord part: a section fills it
+from its chord chart through the keys engine (skills/keys-apparatus).
 """
 
 import argparse
@@ -36,6 +41,10 @@ import instruments as inst
 
 FEELS = ("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff")
 REST_BAR = "................"
+FIXED_ROLES = ("drums", "guitar_l", "guitar_r", "bass")
+KEYS_PATTERNS = ("pad", "block", "arp", "broken", "stabs", "strings")
+PART_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,30}$")
+METER_RE = re.compile(r"^([1-9][0-9]?)/(2|4|8|16)$")
 SLUG_RE = re.compile(r"[^a-z0-9]+")
 SECTION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$")
 
@@ -74,6 +83,53 @@ def fingerprint(sheet):
 
 # --- structure ----------------------------------------------------------------
 
+def meter(sheet):
+    """(numerator, denominator); 4/4 when the sheet has none or a bad one."""
+    m = METER_RE.match(str(sheet.get("meter", "4/4")).strip())
+    return (int(m.group(1)), int(m.group(2))) if m else (4, 4)
+
+
+def meter_text(sheet):
+    return "%d/%d" % meter(sheet)
+
+
+def steps_per_bar(sheet):
+    """Sixteenth-note cells in one bar: 16 in 4/4, 12 in 6/8, 14 in 7/8."""
+    n, d = meter(sheet)
+    return n * 16 // d
+
+
+def bar_beats(sheet):
+    """Quarter notes in one bar (insert_midi_events counts beats as these)."""
+    n, d = meter(sheet)
+    q = n * 4 / d
+    return int(q) if q == int(q) else q
+
+
+def chord_parts(sheet):
+    """{part: instrument} for the parts a chord chart fills (keys, pad, ...)."""
+    return {k: v for k, v in (sheet.get("parts") or {}).items()
+            if k not in FIXED_ROLES and k != "layers"}
+
+
+def key_and_mode(sheet):
+    """'E phrygian' -> ('E', 'phrygian'); a bare 'E' -> ('E', None)."""
+    words = str(sheet.get("key") or "").split()
+    return (words[0] if words else None), (" ".join(words[1:]) or None)
+
+
+def keys_engine(bridge_root):
+    return os.path.join(bridge_root, "skills", "keys-apparatus", "keysgen.py")
+
+
+def chord_entry(sheet, sec, part):
+    """One section's settings for a chord part, defaults filled in."""
+    e = dict((sec.get("parts") or {}).get(part) or {})
+    e.setdefault("pattern", part if part in KEYS_PATTERNS else "block")
+    e.setdefault("chords", sec.get("chords"))
+    e.setdefault("dynamic", sec.get("feel"))
+    return e
+
 def section_starts(sheet):
     """1-based start bar of each section, in order."""
     bar, out = 1, []
@@ -88,16 +144,18 @@ def total_bars(sheet):
 
 
 def drum_dsl(sheet):
-    """The whole song's drums as one DSL stream, one [section] per section."""
-    lines = [f"@tempo {sheet['tempo']}"]
+    """The whole song's drums as one DSL stream, one [section] per section,
+    headed by the song's meter."""
+    steps = steps_per_bar(sheet)
+    lines = [f"@meter {meter_text(sheet)}", f"@tempo {sheet['tempo']}"]
     for i, sec in enumerate(sheet["sections"]):
         drums = sec.get("drums")
         name = slug(sec["name"]) + f"-{i + 1}"
         lines.append(f"[{name}] bars={sec['bars']} feel={sec.get('feel', 'mf')}")
         if not drums:
-            lines += ["grid 16", f"kick | {REST_BAR} |"]
+            lines += [f"grid {steps}", f"kick | {'.' * steps} |"]
             continue
-        lines.append(f"grid {drums.get('grid', 16)}")
+        lines.append(f"grid {drums.get('grid', steps)}")
         for lane, cells in drums["lanes"].items():
             lines.append(f"{lane} | {cells} |")
     return "\n".join(lines) + "\n"
@@ -108,7 +166,7 @@ def riff_bars(sheet):
     riff tiles to fill its bars; a section without one rests."""
     out = []
     for sec in sheet["sections"]:
-        riff = sec.get("riff") or [REST_BAR]
+        riff = sec.get("riff") or ["." * steps_per_bar(sheet)]
         out += [riff[i % len(riff)] for i in range(sec["bars"])]
     return out
 
@@ -117,7 +175,7 @@ def layer_events(sheet, layer):
     """insert_midi_events beats-mode events for one layer, song-relative."""
     events = []
     for sec, start in zip(sheet["sections"], section_starts(sheet)):
-        offset = (start - 1) * 4
+        offset = (start - 1) * bar_beats(sheet)
         for ev in (sec.get("layers") or {}).get(layer, []):
             e = {"type": "note", "pitch": ev["pitch"], "velocity": ev["velocity"],
                  "time": offset + ev["time"], "duration": ev["duration"]}
@@ -147,8 +205,9 @@ def check(sheet, bridge_root, library=None):
     tempo = sheet.get("tempo")
     if not isinstance(tempo, int) or not 40 <= tempo <= 320:
         p("tempo must be a whole number of BPM from 40 to 320")
-    if sheet.get("meter", "4/4") != "4/4":
-        p("only 4/4 is supported for now (the drum and riff engines are 4/4)")
+    if not METER_RE.match(str(sheet.get("meter", "4/4")).strip()):
+        p("meter must look like N/D: 1-99 beats over 2, 4, 8 or 16 (4/4, 3/4, 6/8, 7/8)")
+    steps, beats = steps_per_bar(sheet), bar_beats(sheet)
     if not isinstance(sheet.get("title"), str) or not sheet["title"].strip():
         p("the sheet needs a title")
     sections = sheet.get("sections")
@@ -158,16 +217,28 @@ def check(sheet, bridge_root, library=None):
     library = inst.load_library(bridge_root) if library is None else library
     parts = sheet.get("parts") or {}
     layers = parts.get("layers") or {}
-    for role in ("drums", "guitar_l", "guitar_r", "bass"):
+    for role in FIXED_ROLES:
         name = parts.get(role)
         if name is not None and name not in library:
             p(f"parts.{role}: no instrument named {name!r} in the library")
     for layer, name in layers.items():
-        if not re.match(r"^[a-z0-9][a-z0-9_-]{0,30}$", layer):
+        if not PART_RE.match(layer):
             p(f"layer name {layer!r}: use lowercase letters, digits, - or _")
         if name not in library:
             p(f"parts.layers.{layer}: no instrument named {name!r} in the library")
-    guitar_map = guitar_map_for(sheet, library)
+    chords = chord_parts(sheet)
+    for part, name in chords.items():
+        if not PART_RE.match(part):
+            p(f"part name {part!r}: use lowercase letters, digits, - or _")
+        if part in layers:
+            p(f"{part!r} is both a chord part and a layer; one track each, rename one")
+        if not isinstance(name, str) or name not in library:
+            p(f"parts.{part}: no instrument named {name!r} in the library")
+    if chords and any((sec.get("parts") or {}) for sec in sections if isinstance(sec, dict)) \
+            and not os.path.isfile(keys_engine(bridge_root)):
+        p(f"chord parts need the keys engine, which is not installed at "
+          f"{keys_engine(bridge_root)}")
+    guitar_map = guitar_map_for(sheet, library, bridge_root)
     if has_riff(sheet) and not parts.get("guitar_l") and not parts.get("guitar_r") \
             and not parts.get("bass"):
         p("sections have riffs but parts names no guitar or bass")
@@ -180,7 +251,10 @@ def check(sheet, bridge_root, library=None):
     except Exception as e:  # pragma: no cover - broken install
         p(f"could not load the drum/guitar engines: {e}")
         return problems
-    if has_riff(sheet) and guitar_map not in GUITAR_MAPS:
+    if has_riff(sheet) and guitar_map is None:
+        p("riffs need a guitar map: set guitar_map in the sheet, use a guitar instrument "
+          "with a guitar map, or a style that sets one (reaperd.py style metal)")
+    elif has_riff(sheet) and guitar_map not in GUITAR_MAPS:
         p(f"guitar map {guitar_map!r} is not one of {', '.join(sorted(GUITAR_MAPS))}")
 
     names = set()
@@ -211,19 +285,26 @@ def check(sheet, bridge_root, library=None):
                 p(f"{where}: drums needs lanes, e.g. {{\"lanes\": {{\"kick\": \"X...\"}}}}")
             else:
                 one = {"title": "x", "tempo": tempo if isinstance(tempo, int) else 120,
-                       "sections": [dict(sec, name="s")]}
+                       "meter": meter_text(sheet), "sections": [dict(sec, name="s")]}
+                dsl = drum_dsl(one)
                 try:
-                    parse_dsl(drum_dsl(one))
+                    try:
+                        parse_dsl(dsl)
+                    except DSLError as e:
+                        if "@meter" not in str(e):
+                            raise
+                        # A drum engine older than @meter: check the lanes alone.
+                        parse_dsl(dsl.split("\n", 1)[1])
                 except DSLError as e:
                     p(f"{where}: drums: {e}")
         riff = sec.get("riff")
         if riff is not None:
             if not isinstance(riff, list) or not riff or \
                     not all(isinstance(b, str) for b in riff):
-                p(f"{where}: riff is a list of bar strings, 16 cells each")
+                p(f"{where}: riff is a list of bar strings, {steps} cells each")
             else:
                 try:
-                    parse_bars(riff)
+                    parse_bars(riff, steps)
                 except (ValueError, KeyError) as e:
                     p(f"{where}: riff: {e}")
         for layer, evs in (sec.get("layers") or {}).items():
@@ -245,20 +326,47 @@ def check(sheet, bridge_root, library=None):
                 if not ok:
                     p(f"{tag}: needs pitch 0-127, velocity 1-127, time >= 0, duration > 0 "
                       "(time and duration in beats from the section start)")
-                elif ev["time"] + ev["duration"] > bars * 4 + 1e-9:
-                    p(f"{tag}: runs past the end of the section ({bars * 4} beats)")
+                elif ev["time"] + ev["duration"] > bars * beats + 1e-9:
+                    p(f"{tag}: runs past the end of the section ({bars * beats} beats)")
                 else:
                     rng = library.get(layers[layer], {}).get("range")
                     if rng and not rng[0] <= ev["pitch"] <= rng[1]:
                         p(f"{tag}: pitch {ev['pitch']} is outside {layers[layer]}'s "
                           f"range {rng[0]}-{rng[1]}")
+        sec_parts = sec.get("parts")
+        if sec_parts is not None and not isinstance(sec_parts, dict):
+            p(f"{where}: parts is an object, e.g. {{\"pad\": {{\"pattern\": \"pad\"}}}}")
+            sec_parts = {}
+        for part, entry in (sec_parts or {}).items():
+            tag = f"{where}: part {part}"
+            if part not in chords:
+                p(f"{tag} is not a chord part named in parts")
+                continue
+            if not isinstance(entry, dict):
+                p(f"{tag} is an object like {{\"pattern\": \"pad\", \"voicing\": \"spread\"}}")
+                continue
+            e = chord_entry(sheet, sec, part)
+            if not isinstance(e["chords"], str) or not e["chords"].strip(" |"):
+                p(f"{tag} needs a chord chart (the section's chords, or its own)")
+            if e["pattern"] not in KEYS_PATTERNS:
+                p(f"{tag}: pattern must be one of {', '.join(KEYS_PATTERNS)}")
+            if e["dynamic"] is not None and e["dynamic"] not in FEELS:
+                p(f"{tag}: dynamic must be one of {', '.join(FEELS)}")
+            rng = e.get("range")
+            m = re.match(r"^(\d{1,3})-(\d{1,3})$", str(rng)) if rng is not None else None
+            if rng is not None and not (m and int(m.group(1)) < int(m.group(2)) <= 127):
+                p(f"{tag}: range is LO-HI MIDI notes, e.g. 48-84")
+            for k in e:
+                if k not in ("pattern", "voicing", "range", "dynamic", "chords"):
+                    p(f"{tag}: unknown setting {k!r}")
     if len(names) != len(sections) and not any("name must" in x for x in problems):
         p("section names must be unique (number repeats: verse-1, verse-2)")
     return problems
 
 
-def guitar_map_for(sheet, library):
-    """The sheet's guitar_map, else the guitar instrument's map, else argent_e."""
+def guitar_map_for(sheet, library, bridge_root=None):
+    """The sheet's guitar_map, else the guitar instrument's map, else the
+    active style's default (None under a style without one)."""
     if sheet.get("guitar_map"):
         return sheet["guitar_map"]
     parts = sheet.get("parts") or {}
@@ -266,7 +374,11 @@ def guitar_map_for(sheet, library):
         entry = library.get(parts.get(role) or "", {})
         if (entry.get("maps") or {}).get("guitar"):
             return entry["maps"]["guitar"]
-    return "argent_e"
+    import styles
+    try:
+        return styles.section("defaults", bridge_root=bridge_root or styles.ROOT).get("guitar_map")
+    except (styles.StyleError, OSError, ValueError):
+        return None
 
 
 def drum_map_for(sheet, library):
@@ -283,7 +395,7 @@ def render_text(sheet):
     if sheet.get("key"):
         meta.append(sheet["key"])
     meta.append(f"{total_bars(sheet)} bars")
-    secs = total_bars(sheet) * 4 * 60.0 / sheet["tempo"] if sheet.get("tempo") else 0
+    secs = total_bars(sheet) * bar_beats(sheet) * 60.0 / sheet["tempo"] if sheet.get("tempo") else 0
     meta.append(f"about {int(secs // 60)}:{int(secs % 60):02d}")
     out.append(" | ".join(meta))
     src = sheet.get("source") or {}
@@ -306,6 +418,9 @@ def render_text(sheet):
             notes = (notes + " " if notes else "") + f"[{sec['chords']}]"
         if sec.get("layers"):
             notes += " +" + ",".join(sec["layers"])
+        for part in (sec.get("parts") or {}):
+            e = chord_entry(sheet, sec, part)
+            notes += f" +{part} ({e['pattern']}" + (f", {e['voicing']}" if e.get("voicing") else "") + ")"
         if sec.get("wildcard"):
             notes = "WILDCARD. " + notes
         energy = "#" * sec["energy"] if sec.get("energy") else ""
@@ -333,6 +448,11 @@ def is_approved(sheet):
 
 
 # --- drafting ---------------------------------------------------------------
+
+def _library_range(library, instrument):
+    rng = library.get(instrument, {}).get("range")
+    return f"{rng[0]}-{rng[1]}" if rng else None
+
 
 def draft(sheet, bridge_root, sender, *, seed=101, out_dir=None, render=None):
     """Write an approved sheet into a NEW project tab. Returns a report dict.
@@ -370,6 +490,10 @@ def draft(sheet, bridge_root, sender, *, seed=101, out_dir=None, render=None):
 
     need("open a new project tab", send("new_project_tab", {}))
     need(f"set tempo {sheet['tempo']}", send("set_tempo", {"bpm": sheet["tempo"]}))
+    num, den = meter(sheet)
+    need(f"set meter {num}/{den}", send("set_tempo_marker", {
+        "position": {"type": "bar", "bar": 1}, "bpm": sheet["tempo"],
+        "numerator": num, "denominator": den}))
 
     parts = sheet.get("parts") or {}
     tracks = []  # (track name, instrument name)
@@ -379,6 +503,8 @@ def draft(sheet, bridge_root, sender, *, seed=101, out_dir=None, render=None):
             tracks.append((label, parts[role]))
     for layer, name in (parts.get("layers") or {}).items():
         tracks.append((layer, name))
+    for part, name in chord_parts(sheet).items():
+        tracks.append((part, name))
     targets = {}  # track label -> bridge selector the MIDI goes to
     for track, instrument in tracks:
         entry = library[instrument]
@@ -428,7 +554,7 @@ def draft(sheet, bridge_root, sender, *, seed=101, out_dir=None, render=None):
         bars_file = os.path.join(out_dir, f"songplan-{slug(sheet['title'])}-riff.txt")
         with open(bars_file, "w", encoding="utf-8") as f:
             f.write("\n".join(riff_bars(sheet)) + "\n")
-        gmap = guitar_map_for(sheet, library)
+        gmap = guitar_map_for(sheet, library, bridge_root)
         for role, track, part, s in (("guitar_l", "guitar-l", "guitar", seed + 101),
                                      ("guitar_r", "guitar-r", "guitar", seed + 202),
                                      ("bass", "bass", "bass", seed + 303)):
@@ -440,6 +566,7 @@ def draft(sheet, bridge_root, sender, *, seed=101, out_dir=None, render=None):
                                           map_name=gmap, tempo=sheet["tempo"],
                                           bars_file=bars_file,
                                           low_string=sheet.get("low_string"), position=at,
+                                          meter=meter_text(sheet),
                                           sender=rsend, tag=f"draft/{track}")
             report["steps"].append({"step": track, "ok": rc == 0, "detail": msg})
     for layer in (parts.get("layers") or {}):
@@ -449,7 +576,23 @@ def draft(sheet, bridge_root, sender, *, seed=101, out_dir=None, render=None):
         step(f"layer {layer}", send("insert_midi_events", {
             **targets.get(layer, {"target_track_name": layer}), "time_unit": "beats",
             "start_bar": 1,
-            "length_beats": total_bars(sheet) * 4, "events": events}))
+            "length_beats": total_bars(sheet) * bar_beats(sheet), "events": events}))
+    key, mode = key_and_mode(sheet)
+    for n, part in enumerate(chord_parts(sheet)):
+        for sec, start in zip(sheet["sections"], section_starts(sheet)):
+            if part not in (sec.get("parts") or {}):
+                continue
+            e = chord_entry(sheet, sec, part)
+            rc, msg = render.render_keys(
+                bridge_root, track=targets.get(part, {"target_track_name": part}),
+                chords=e["chords"], bars=sec["bars"], pattern=e["pattern"],
+                meter=meter_text(sheet), key=key, mode=mode, voicing=e.get("voicing"),
+                note_range=e.get("range") or _library_range(library, chord_parts(sheet)[part]),
+                tempo=sheet["tempo"], seed=seed + 404 + n, dynamic=e["dynamic"],
+                position={"type": "bar", "bar": start}, sender=rsend,
+                tag=f"draft/{part}/{sec['name']}")
+            report["steps"].append({"step": f"{part} {sec['name']}", "ok": rc == 0,
+                                    "detail": msg})
     report["ok"] = all(s["ok"] for s in report["steps"]) and not report["problems"]
     report["note"] = ("Drafted into a new, unsaved project tab. Listen, then save it "
                       "yourself if you want to keep it.")
