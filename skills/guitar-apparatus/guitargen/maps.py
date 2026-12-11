@@ -113,16 +113,20 @@ SHREDDAGE3_KS = {name: pitch for name, (pitch, _vel) in KS_NOTES.items()}
 UMANSKY_KS_NOTES = BASS_MAPS["umansky_b"]["ks_notes"]
 
 
-def register_file(path):
-    """Load one instrument file from any path (for --instrument-map x.json).
-    Returns its riff map names. The maps are added to GUITAR_MAPS/BASS_MAPS."""
-    raw = dict(artic.read_map_file(path))
-    lib = raw["name"]
+def register(raw):
+    """Add one instrument map dict (not saved anywhere) to GUITAR_MAPS /
+    BASS_MAPS for this process. Returns its riff map names."""
     names = []
-    for name, m in maps_from(lib, artic.resolve(raw), ref=raw).items():
+    for name, m in maps_from(raw["name"], artic.resolve(raw), ref=raw).items():
         (BASS_MAPS if m["role"] == "bass" else GUITAR_MAPS)[name] = m
         names.append(name)
     return names
+
+
+def register_file(path):
+    """Load one instrument file from any path (for --instrument-map x.json).
+    Returns its riff map names."""
+    return register(dict(artic.read_map_file(path)))
 
 
 def resolve_name(name):

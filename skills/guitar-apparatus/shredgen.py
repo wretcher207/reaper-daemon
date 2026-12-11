@@ -15,6 +15,9 @@ this, then inserts the file onto a named track via the bridge.
     python shredgen.py --riff probe --part guitar --out /tmp/probe.mid
     # a custom riff: one 16-char bar per line
     python shredgen.py --bars-file myriff.txt --part guitar --out /tmp/x.mid
+    # a riff in a real key over a chord chart, on a plain (no-keyswitch) guitar
+    python shredgen.py --bars-file song.txt --key "A minor" \
+        --chords "Am | F | C G | E" --instrument-map plain-guitar --out /tmp/x.mid
 """
 import argparse
 import sys
@@ -22,22 +25,49 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from guitargen import perform, write_smf                       # noqa: E402
+from guitargen import perform, write_smf, maps, riffs           # noqa: E402
 from guitargen.riffs import (demo_guitar_spec, range_probe_spec,  # noqa: E402
                              drop_csharp_spec, make_spec, bass_from_guitar)
 
 
-def _guitar_spec(args):
+def _harmony(args, directives):
+    """key/chords for make_spec: the flags win over the riff file's @lines."""
+    out = dict(directives)
+    if args.key:
+        out["key"] = args.key
+    chords = args.chords
+    if args.chords_file:
+        chords = " | ".join(ln.strip() for ln in
+                            Path(args.chords_file).read_text(encoding="utf-8").splitlines()
+                            if ln.strip() and not ln.lstrip().startswith("#"))
+    if chords:
+        out["chords"] = chords
+    return out
+
+
+def _guitar_spec(args, guitar_map, override=None):
     if args.bars_file:
-        bars = [ln.strip() for ln in Path(args.bars_file).read_text().splitlines()
-                if ln.strip() and not ln.lstrip().startswith("#")]
-        return make_spec(bars, args.map, tempo=args.tempo)
+        bars, directives = riffs.read_riff_text(
+            Path(args.bars_file).read_text(encoding="utf-8"))
+        return make_spec(bars, guitar_map, tempo=args.tempo,
+                         **_harmony(args, directives))
+    harmony = _harmony(args, {})
+    if args.riff in ("demo", "dropcs") and (harmony or override):
+        # A built-in riff in another key / over a chart / on another guitar.
+        if args.riff == "demo":
+            return make_spec(riffs.DEMO_BARS, override or "argent_e",
+                             timing_sigma=0.06, **harmony)
+        return make_spec(riffs.DROP_CSHARP_BARS, override or "argent_csharp",
+                         timing_sigma=0.06, **harmony)
     if args.riff == "demo":
         return demo_guitar_spec()
     if args.riff == "dropcs":
         return drop_csharp_spec()
     if args.riff == "probe":
-        return range_probe_spec()
+        spec = range_probe_spec()
+        if override:
+            spec["map"] = override
+        return spec
     raise ValueError(
         f"unknown riff {args.riff!r} (use demo, dropcs, probe, or --bars-file)")
 
@@ -60,13 +90,31 @@ def main(argv=None):
                     help="guitar MIDI root to derive the bass from, when --part bass. "
                          "Ignored when --low-string is also set.")
     ap.add_argument("--tempo", type=int, default=120)
+    ap.add_argument("--key", default=None,
+                    help="key of the riff, e.g. 'A minor', 'F# dorian', 'Bb'. Melodic "
+                         "cells become scale degrees and the root moves to the tonic. "
+                         "Wins over an @key line.")
+    ap.add_argument("--chords", default=None,
+                    help="chord chart, bars split by '|', e.g. 'Am | F | C G'. "
+                         "`*` cells play it; the bass follows its roots.")
+    ap.add_argument("--chords-file", default=None,
+                    help="chord chart from a text file (lines join as bars)")
+    ap.add_argument("--instrument-map", default=None,
+                    help="instrument articulation file for the rendered part: a name "
+                         "in instruments/maps (user maps win), a riff map name, or a "
+                         "path to a .json. Guitar: replaces --map. Bass: replaces "
+                         "--bass-map.")
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
     try:
-        gspec = _guitar_spec(args)
-        gspec["tempo"] = args.tempo
         is_bass = args.part == "bass"
+        inst_map = maps.resolve_name(args.instrument_map) if args.instrument_map else None
+        override = inst_map if inst_map and not is_bass else None
+        if inst_map and is_bass:
+            args.bass_map = inst_map
+        gspec = _guitar_spec(args, override or args.map, override)
+        gspec["tempo"] = args.tempo
         # A probe spec already set low_string_override to 0 (absolute MIDI).
         # Leave that alone. Anything else is a riff root.
         if is_bass and args.guitar_root is not None and gspec.get("low_string_override") != 0:

@@ -202,6 +202,8 @@ def voice(chord, gm, prev=None):
         anchor = prev[0] if prev else int(gm.get("low_string", lo)) + 12
         return _close(sorted(chord_pcs, key=lambda pc: (pc - bass) % 12), bass, lo, hi,
                       anchor)
+    if prev and tuple(prev) in shapes:
+        return list(prev)                    # same chord again: same shape
     if prev:
         target = sum(prev) / len(prev)
 
