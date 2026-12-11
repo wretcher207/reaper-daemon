@@ -1,0 +1,4 @@
+# A 7/8 synth arpeggio, 2+2+3, sixteenths up and down over two octaves. Render:
+#   python keysgen.py --chords-file examples/odd-arp.txt --meter 7/8 --pattern arp \
+#     --rate 16 --order updown --octaves 2 --range C3-C7 --out arp.mid
+Em | Cmaj7 | Am7 | B7b9

@@ -1,0 +1,4 @@
+# Offbeat house stabs, quantized. Render:
+#   python keysgen.py --chords-file examples/house-stabs.txt --pattern stabs \
+#     --voicing close --range C3-C6 --feel quantized --tempo 124 --out stabs.mid
+Fm9 | Fm9 | Dbmaj7 | Eb6
