@@ -6,7 +6,7 @@ CI runs on Windows, macOS, and Linux. From the repository root:
 
 ```bash
 python -m pip install pytest
-python -m pytest tests skills/drum-apparatus/tests skills/composing-workflow/tests skills/guitar-apparatus/tests -q
+python -m pytest tests skills/drum-apparatus/tests skills/composing-workflow/tests skills/guitar-apparatus/tests skills/keys-apparatus/tests -q
 python -m py_compile reaperd.py reaper_mcp.py setup/install.py
 lua bridge/test_bridge.lua
 lua bridge/test_json.lua
@@ -38,5 +38,9 @@ gate, because CI does not launch the DAW. See
 | `skills/drum-apparatus/` | drum DSL engine and kit-map discovery |
 | `skills/composing-workflow/` | composing workflow skill + `composer` helpers (articulations, cymbals, pitch probe, section verify); guide in `docs/composing-workflow.md` |
 | `skills/guitar-apparatus/` | guitar and bass riff notation and performance engine |
+| `skills/keys-apparatus/` | keys, pads, organ and string-section engine (chord charts); guide in `docs/keys.md` |
+| `skills/instrument-setup/` | guided setup that writes a user's own guitar/bass library file |
+| `instruments/maps/` | one articulation file per guitar/bass library; `user/` is local and gitignored |
+| `styles.py`, `styles/` | style presets (taste, defaults, server instructions); see `docs/styles.md` |
 | `docs/CONSOLE.md` | console architecture and operating rules |
 | `inbox/ outbox/ processing/ archive/ failed/` | runtime folders |

@@ -1,0 +1,214 @@
+{
+  "name": "neutral",
+  "description": "Genre-neutral defaults. No forced composing workflow, no instrument or track defaults; part writers ask for tracks and maps by name.",
+  "instructions": "",
+  "song_history": false,
+  "defaults": {},
+  "drums": {
+    "kick_vel_min": 20,
+    "kick_vel_max": 127,
+    "kick_run_band": null,
+    "cymbal_shell_boost": 1.05,
+    "role_curve": {
+      "HH_CLOSED_TIP": 0.8,
+      "HH_CLOSED_EDGE": 0.8,
+      "HH_PEDAL": 0.8,
+      "HH_OPEN_1": 1.0,
+      "HH_OPEN_2": 1.0,
+      "HH_OPEN_3": 1.0,
+      "SIDE_STICK": 0.9,
+      "TAMBOURINE": 0.85,
+      "SHAKER": 0.7,
+      "COWBELL": 0.9
+    },
+    "no_repeat": false,
+    "no_repeat_render_gap": 4,
+    "no_repeat_gap": 3,
+    "soft_ceiling": 15,
+    "left_foot": "runs",
+    "family_band": {
+      "kick": [
+        96,
+        40,
+        124
+      ],
+      "snare_center": [
+        96,
+        50,
+        124
+      ],
+      "snare_rim": [
+        100,
+        60,
+        124
+      ],
+      "snare_flam": [
+        94,
+        50,
+        120
+      ],
+      "snare_ghost": [
+        40,
+        18,
+        64
+      ],
+      "tom": [
+        94,
+        50,
+        124
+      ],
+      "hat_pedal": [
+        60,
+        30,
+        90
+      ],
+      "hat_closed": [
+        88,
+        40,
+        115
+      ],
+      "hat_open": [
+        96,
+        55,
+        120
+      ],
+      "crash": [
+        100,
+        64,
+        124
+      ],
+      "china": [
+        100,
+        64,
+        124
+      ],
+      "splash": [
+        94,
+        56,
+        120
+      ],
+      "stack": [
+        96,
+        56,
+        120
+      ],
+      "bell": [
+        96,
+        60,
+        122
+      ],
+      "ride": [
+        84,
+        45,
+        112
+      ],
+      "clap": [
+        98,
+        56,
+        124
+      ],
+      "side_stick": [
+        82,
+        45,
+        110
+      ],
+      "tambourine": [
+        82,
+        40,
+        112
+      ],
+      "shaker": [
+        68,
+        30,
+        100
+      ],
+      "cowbell": [
+        88,
+        50,
+        115
+      ],
+      "other": [
+        94,
+        40,
+        124
+      ]
+    },
+    "voice_profiles": {}
+  },
+  "guitar": {
+    "mute_hold_ms": 12,
+    "nonlegato_clamp_ms": 3,
+    "default_chug": "pm5",
+    "art_vel": {
+      "accent": [
+        110,
+        96,
+        124
+      ],
+      "sustain": [
+        96,
+        76,
+        118
+      ],
+      "let_ring": [
+        98,
+        78,
+        120
+      ],
+      "chord": [
+        100,
+        84,
+        122
+      ],
+      "chart_chord": [
+        98,
+        80,
+        120
+      ],
+      "staccato": [
+        100,
+        84,
+        118
+      ],
+      "tremolo": [
+        100,
+        84,
+        118
+      ],
+      "choke": [
+        100,
+        84,
+        118
+      ]
+    }
+  },
+  "keys": {
+    "dynamics": {
+      "ppp": 30,
+      "pp": 45,
+      "p": 60,
+      "mp": 72,
+      "mf": 88,
+      "f": 104,
+      "ff": 117,
+      "fff": 125
+    },
+    "vel_spread": 24,
+    "vel_sigma": 3.5,
+    "downbeat": 8,
+    "group": 4,
+    "backbeat": 3,
+    "offbeat": -4,
+    "accent": 12,
+    "top_voice": 6,
+    "phrase": 8,
+    "jitter_ms": 6.0,
+    "lh_lag_ms": 8.0,
+    "roll_ms": 30.0,
+    "legato_ms": 40.0,
+    "stab_ms": 90.0,
+    "gate": 0.9,
+    "cc_floor": 40,
+    "cc_peak": 110
+  }
+}

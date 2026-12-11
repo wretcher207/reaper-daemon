@@ -1,0 +1,91 @@
+{
+  "name": "argent",
+  "role": "guitar",
+  "library": "Shreddage 3.5 Argent (9-string, low C#)",
+  "range": [25, 88],
+  "verify_top": 64,
+  "root": 28,
+  "strings": [["C#", 25], ["F#", 30], ["B", 35], ["E", 40], ["A", 45], ["D", 50], ["G", 55], ["B", 59], ["E", 64]],
+  "frets": 24,
+  "pitch_offset": -3,
+  "label_offset": -3,
+  "pitch_offset_unverified": false,
+  "keyswitch_mode": "latch",
+  "keyswitch_velocity": 64,
+  "keyswitches": {
+    "sustain": 0, "mute": 1, "staccato": 2, "pc_sustain": 3, "pc_mute": 4,
+    "pc_staccato": 5, "tremolo": 6, "choke": 7, "tapping": 8,
+    "nat_harm": 9, "art_harm": 10, "fx": 11,
+    "slide_ks": 21, "fret_noise": 22, "slide_note": 23, "thrash": 24,
+    "legato_on": 114, "legato_off": 115
+  },
+  "keyswitch_velocities": {"slide_ks": 100},
+  "velocity_splits": {
+    "sustain": [
+      {"name": "sustain", "range": [1, 116], "send": 64},
+      {"name": "rake", "range": [117, 126], "send": 120,
+       "unverified": "the exact rake velocity inside 117-126 is not published"},
+      {"name": "pinch", "range": [127, 127], "send": 127}
+    ]
+  },
+  "legato": {"on": "legato_on", "off": "legato_off", "velocity": 64, "default": "on",
+             "unverified": "legato key velocity is not stated; 64 matches the other non-split keys"},
+  "slide": {"mode": "into_next", "key": "slide_ks", "velocity": 100},
+  "palm_mute": {
+    "key": "mute",
+    "bands": {"1": [34, 50], "2": [52, 68], "3": [70, 86], "4": [88, 104], "5": [106, 122]},
+    "tag_depth": 3,
+    "length": "full",
+    "unverified": "palm-mute depth is the played note's velocity [A p31], up to 5 layers [P]; the split points are unpublished, so these are even bands"
+  },
+  "riff_slots": {
+    "sustain": "sustain", "mute": "mute", "staccato": "staccato",
+    "pwr_sustain": "pc_sustain", "pwr_mute": "pc_mute", "pwr_staccato": "pc_staccato",
+    "tremolo": "tremolo", "choke": "choke", "tapping": "tapping",
+    "nat_harmonic": "nat_harm", "art_harmonic": "art_harm", "fx": "fx",
+    "rake": "rake", "pinch_harmonic": "pinch", "slide": "slide_ks",
+    "legato_on": "legato_on", "legato_off": "legato_off"
+  },
+  "tags": {
+    "sus":  {"key": "sustain", "length": "ring", "band": [82, 112]},
+    "lr":   {"key": "sustain", "length": "ring", "band": [90, 114]},
+    "pc":   {"key": "pc_sustain", "length": "ring", "band": [92, 118]},
+    "pcm":  {"key": "pc_mute", "length": "full", "band": [88, 116]},
+    "pcs":  {"key": "pc_staccato", "length": "short", "band": [92, 118]},
+    "st":   {"key": "staccato", "length": "short", "band": [90, 118]},
+    "ph":   {"key": "pinch", "length": "ring", "band": [127, 127]},
+    "rk":   {"key": "rake", "length": "ring", "band": [100, 114]},
+    "nh":   {"key": "nat_harm", "length": "ring", "band": [90, 112]},
+    "ah":   {"key": "art_harm", "length": "ring", "band": [90, 112]},
+    "trem": {"key": "tremolo", "length": "full", "band": [95, 118]},
+    "chk":  {"key": "choke", "length": "short", "band": [90, 118]},
+    "tap":  {"key": "tapping", "length": "legato", "band": [85, 110]},
+    "lg":   {"key": "sustain", "length": "legato", "band": [80, 104]},
+    "sl":   {"key": "sustain", "length": "slide", "band": [90, 112]},
+    "pcsl": {"key": "pc_sustain", "length": "slide", "band": [92, 114]}
+  },
+  "riff_maps": {
+    "argent_e": {"low_string": 28, "bass_map": "nolly_e", "umansky_map": "umansky_b"},
+    "argent_csharp": {"low_string": 25, "bass_map": "nolly_csharp", "umansky_map": "umansky_csharp"}
+  },
+  "not_sent": {
+    "force_string": "104-112 force a string (104 = low C#), 113 off [A p33]",
+    "hand_position": "102 force hand position (by keyswitch velocity), 101 auto",
+    "fretting_mode": "the manual lists F7 as 'Fretting Mode: Polyphonic' [A p16], which conflicts with MIDI 101. UNVERIFIED: neither is sent until a probe settles it"
+  },
+  "notes": [
+    "TACT map, Kontakt C-2 = MIDI 0, latching keyswitches [A p19, p24, p31, p33]. A keyswitch may share its note's tick [A p12].",
+    "Sustain (key 0) is split by the keyswitch's own velocity: 1-116 sustain, 117-126 rake, 127 pinch harmonic.",
+    "Power chord keys (3/4/5) voice root+5th+octave from one played note.",
+    "Utility: 21 slide into the next note, 22 fret noise, 23 slide in/out from the neck end, 24 Thrash (repeats the last note: never root a riff on 24).",
+    "pitch_offset -3 is MEASURED on one rig (2026-10-21, FFT of a probe render, Transpose at 0): MIDI 28 sounded C#1. It is a property of that patch, not the library. Re-measure with composer.measure.",
+    "range high 88 = 24 frets over the high E (64), UNVERIFIED. verify_top 64 is the practical ceiling verify ranges use.",
+    "Release after note-off is ~17-57 ms (sustain 36 ms, mute 56.6 ms) [L]: note length is the sound."
+  ],
+  "sources": [
+    "[A] Shreddage 3.5 Argent manual (PDF in the library's Documentation folder), https://impactsoundworks.com/manuals/Shreddage%203.5%20Argent%20Manual.pdf",
+    "[P] https://impactsoundworks.com/product/shreddage-3-argent/",
+    "[L] live plugin parameters read through the daemon",
+    "[M] probe render + FFT, 2026-10-21"
+  ]
+}

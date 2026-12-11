@@ -51,7 +51,7 @@ Tools, grouped:
 | Capture | post-FX stem capture |
 | Drums | `profile_track`, `riff_grid`, `count_grid` (a counting like `3+3+5+5` as lane rows; inserts nothing), `insert_groove`, `stamp_phrase` (a counting phrase onto bars of an existing take; previews unless `apply` is true) |
 | Drum transcription | `transcribe_drums`, `get_drum_transcription`, `insert_drum_transcription` (optional [local runtime](transcription.md)) |
-| Parts | `insert_riff` (one guitar or bass part), `cut_band` (the four-track jam, per-leg results), `humanize_take` (dynamics and micro-timing on an existing take, `--follow-lead` included) |
+| Parts | `insert_riff` (one guitar or bass part), `cut_band` (the four-track jam, per-leg results), `humanize_take` (dynamics and micro-timing on an existing take, `--follow-lead` included), `song_plan` (sheet to drafted project) |
 | Closed loop | `verify_change` (one mutation with measured pre/post proof, see [Verify](verify.md)), `tune_param` (search a parameter until a measured target like "bass LUFS-I down 3 dB" is hit) |
 | Analysis | `analyze_track`, `compare_tracks` (need [Post Mortem](https://github.com/wretcher207/post-mortem)) |
 | Actions and scripts | `list_actions` and `run_action` (REAPER's own action list), `run_script` (Lua with the full API, behind `allow_script_execution`) |
@@ -61,6 +61,19 @@ Install Post Mortem for the analysis tools:
 ```bash
 pipx install git+https://github.com/wretcher207/post-mortem.git
 ```
+
+## Styles
+
+The server reads the active [style](styles.md) on every call. At startup it
+sends the style's `instructions` to the client: none under the shipped
+`neutral` style, the composing-workflow hard rule under `metal`. Set
+`REAPER_MCP_NO_INSTRUCTIONS=1` to send none whatever the style. `get_status`
+reports the active style and the installed ones. `insert_riff` and `cut_band`
+take track and map names left out of a call from the style's `defaults`; when
+the style has none the call fails with `NO_DEFAULT` before anything renders.
+Switching is a CLI step (`python reaperd.py style <name>`), so the tool list
+stays as short as it was; a running client picks up new defaults at once and
+new instructions on its next connection.
 
 Things the tools tell you, so you do not have to guess:
 

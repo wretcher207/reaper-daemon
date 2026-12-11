@@ -1388,6 +1388,7 @@ def test_write_tools_gate_on_the_heartbeat(root, tool):
 
 
 def test_insert_riff_renders_and_inserts(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")  # the owner's defaults
     guitar_skill(root)
     live_heartbeat(root)
     seen = fake_child(monkeypatch, stdout="shredgen: 24 notes", record=[])
@@ -1413,6 +1414,7 @@ def test_insert_riff_renders_and_inserts(root, monkeypatch):
 
 
 def test_cut_band_reports_each_leg(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")  # the owner's defaults
     guitar_skill(root)
     drum_skill(root)
     live_heartbeat(root)
@@ -1796,3 +1798,148 @@ def test_session_log_and_status_survive_malformed_shapes(root, monkeypatch, tmp_
     _write_heartbeat(root, config_error="not an object")
     info = json.loads(result_text(call("get_status")))
     assert info["problem"] == "CONFIG_INVALID"
+
+# --- styles: instructions, defaults, clear span -------------------------------
+
+METAL_INSTRUCTIONS_START = "HARD RULE: Composing is MANDATORY-workflow"
+
+
+def test_initialize_sends_no_instructions_under_neutral(root):
+    resp = reaper_mcp.handle_message(rpc("initialize", {"protocolVersion": "2025-06-18"}))
+    assert "instructions" not in resp["result"]
+
+
+def test_initialize_sends_the_metal_rule_under_metal(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    resp = reaper_mcp.handle_message(rpc("initialize", {"protocolVersion": "2025-06-18"}))
+    text = resp["result"]["instructions"]
+    assert text.startswith(METAL_INSTRUCTIONS_START)
+    assert text.endswith("Don't save the project or change plugin settings without approval.")
+    monkeypatch.setenv("REAPER_MCP_NO_INSTRUCTIONS", "1")
+    resp = reaper_mcp.handle_message(rpc("initialize", {"protocolVersion": "2025-06-18"}))
+    assert "instructions" not in resp["result"]
+
+
+def test_initialize_reads_the_style_from_the_bridge_config(root):
+    with open(os.path.join(root, "bridge", "bridge_config.json"), "w",
+              encoding="utf-8") as f:
+        json.dump({"style": "metal"}, f)
+    resp = reaper_mcp.handle_message(rpc("initialize", {}))
+    assert resp["result"]["instructions"].startswith(METAL_INSTRUCTIONS_START)
+
+
+def test_get_status_reports_the_style(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    info = json.loads(result_text(call("get_status")))
+    assert info["style"]["active"] == "metal"
+    assert {"neutral", "metal"} <= set(info["style"]["available"])
+
+
+@pytest.mark.parametrize("tool,args,needle", [
+    ("cut_band", {}, "no guitar_l, guitar_r, bass, drums, map given"),
+    ("cut_band", {"guitar_l": "L", "guitar_r": "R", "bass": "B", "drums": "D"}, "no map given"),
+    ("insert_riff", {"track": "Gtr"}, "no map given"),
+])
+def test_neutral_fails_fast_on_missing_tracks_and_maps(root, monkeypatch, tool, args, needle):
+    guitar_skill(root)
+    drum_skill(root)
+    live_heartbeat(root)
+    seen = fake_child(monkeypatch, record=[])
+    resp = call(tool, args)
+    assert resp["result"]["isError"] is True
+    body = json.loads(result_text(resp))
+    assert body["error"]["code"] == "NO_DEFAULT"
+    assert needle in body["error"]["details"]
+    assert "style metal" in body["error"]["details"]
+    assert seen == [] and os.listdir(os.path.join(root, "inbox")) == []
+
+
+def test_neutral_cut_band_runs_with_every_name_given(root, monkeypatch):
+    guitar_skill(root)
+    drum_skill(root)
+    live_heartbeat(root)
+    seen = fake_child(monkeypatch, stdout="ok", record=[])
+    cmds = []
+    fake_bridge_script(root, [{"ok": True, "type": "insert_midi_file"}] * 4, record=cmds)
+    resp = call("cut_band", {"guitar_l": "L", "guitar_r": "R", "bass": "B",
+                             "drums": "D", "map": "argent_e", "replace": False})
+    assert json.loads(result_text(resp))["ok"] is True
+    assert [c["payload"]["target_track_name"] for c in cmds] == ["L", "R", "B", "D"]
+    drum_argv = seen[-1]
+    assert "--map" not in drum_argv  # no style drum map: the DSL's own @map plays
+
+
+def smf(quarter_notes, division=480):
+    """A one-note Standard MIDI File `quarter_notes` long."""
+    end = quarter_notes * division
+
+    def vlq(n):
+        out = [n & 0x7F]
+        while n > 0x7F:
+            n >>= 7
+            out.insert(0, (n & 0x7F) | 0x80)
+        return bytes(out)
+    body = (b"\x00\xff\x51\x03\x07\xa1\x20" + b"\x00\x90\x28\x64"
+            + vlq(end) + b"\x80\x28\x00" + b"\x00\xff\x2f\x00")
+    return (b"MThd" + (6).to_bytes(4, "big") + (0).to_bytes(2, "big")
+            + (1).to_bytes(2, "big") + division.to_bytes(2, "big")
+            + b"MTrk" + len(body).to_bytes(4, "big") + body)
+
+
+def test_cut_band_replace_clears_only_the_span_it_writes(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    guitar_skill(root)
+    drum_skill(root)
+    live_heartbeat(root)
+
+    def run(cmd, **kw):
+        with open(midi_arg(cmd), "wb") as f:
+            f.write(smf(16))  # four 4/4 bars
+        return FakeProc(0, "ok", "")
+
+    monkeypatch.setattr(reaper_mcp.subprocess, "run", run)
+    cmds = []
+    fake_bridge_script(root, [{"ok": True}] * 8, record=cmds)
+    resp = call("cut_band", {"position": 30.0, "tempo": 120})
+    assert json.loads(result_text(resp))["ok"] is True
+    clears = [c["payload"] for c in cmds if c["type"] == "delete_items_in_range"]
+    assert len(clears) == 4
+    for p in clears:
+        assert p["range"] == {"type": "time", "seconds": 30.0}
+        assert p["length_seconds"] == 8.0  # 16 quarter notes at 120 BPM, not 600 s
+
+
+def test_insert_riff_passes_key_chords_and_meter_to_the_guitar_engine(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    guitar_skill(root)
+    live_heartbeat(root)
+    seen = fake_child(monkeypatch, stdout="shredgen: 14 notes", record=[])
+    fake_bridge(root, {"ok": True, "type": "insert_midi_file",
+                       "data": {"track": {"name": "gtr"}}})
+    resp = call("insert_riff", {"track": "gtr", "bars_text": "x.x.x.x.x.x.x.",
+                                "meter": "7/8", "key": "A minor", "chords": "Am"})
+    assert json.loads(result_text(resp))["ok"] is True
+    argv = seen[0]
+    for flag, want in (("--meter", "7/8"), ("--key", "A minor"), ("--chords", "Am")):
+        assert argv[argv.index(flag) + 1] == want
+
+
+def test_insert_riff_keys_part_runs_the_keys_engine(root, monkeypatch):
+    keys = os.path.join(root, "skills", "keys-apparatus")
+    os.makedirs(keys, exist_ok=True)
+    open(os.path.join(keys, "keysgen.py"), "w").close()
+    live_heartbeat(root)
+    seen = fake_child(monkeypatch, stdout="keysgen ok", record=[])
+    fake_bridge(root, {"ok": True, "type": "insert_midi_file",
+                       "data": {"track": {"name": "piano"}}})
+    resp = call("insert_riff", {"track": "piano", "part": "keys",
+                                "chords": "Am | F | C G", "pattern": "arp"})
+    body = json.loads(result_text(resp))
+    assert body["ok"] is True and body["part"] == "keys"
+    argv = seen[0]
+    assert argv[1].endswith("keysgen.py")
+    assert argv[argv.index("--bars") + 1] == "3"
+    assert argv[argv.index("--pattern") + 1] == "arp"
+    # keys needs a chart; nothing renders without one
+    resp = call("insert_riff", {"track": "piano", "part": "keys"})
+    assert resp["result"]["isError"] is True and "chords" in result_text(resp)

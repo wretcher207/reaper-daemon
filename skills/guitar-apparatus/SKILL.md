@@ -1,6 +1,6 @@
 ---
 name: guitar-apparatus
-description: Render humanized guitar and bass MIDI (palm mutes, power chords, instrument keyswitches) from riff notation and insert it onto REAPER tracks. Use when the user asks for a guitar or bass part, a riff played on a virtual guitar or bass, or a whole rhythm section jam (guitar, bass and drums together) with shred or band.
+description: Render humanized guitar and bass MIDI (palm mutes, power chords, real chord voicings in any key, instrument keyswitches) from riff notation and insert it onto REAPER tracks. Use when the user asks for a guitar or bass part, a riff played on a virtual guitar or bass, or a whole rhythm section jam (guitar, bass and drums together) with shred or band.
 ---
 
 # Guitar apparatus — humanized virtual-guitar/bass MIDI
@@ -29,17 +29,27 @@ David's live UI (see `docs/instruments.md`).
   note sounds C#1. Bass roots come from `composer.artic.matched_bass_root`
   (Umansky 37, Nolly folded up into its floor). The default `band` pair is still
   `nolly_e`. `--bass-map umansky_b` selects Umansky.
-- Keyswitches, palm-mute bands (pm1–pm5, splits **UNVERIFIED**) and the 12 ms
-  hold / 3 ms clamp all come from `composer.artic`. Do not copy them into the
-  guitar map.
+- Keyswitches, velocity splits, palm-mute bands (pm1–pm5, splits
+  **UNVERIFIED**), ranges, strings and pitch offsets live in one file per
+  library: `instruments/maps/<name>.json` (argent, umansky, nolly,
+  plain-guitar, plain-bass). `composer.artic` and `guitargen.maps` load them;
+  do not copy a table into code. A user's file in `instruments/maps/user/`
+  wins by name. Another library: follow `skills/instrument-setup/SKILL.md`.
+- Taste lives in the active style's `guitar` section (`styles/*.json`): the
+  12 ms mute hold / 3 ms clamp, the default chug depth (`pm5`), and the
+  velocity bands of open notes, chords and accents. `metal` is the original
+  sound; `neutral` keeps the mechanics and plays open notes softer.
 
 ## What it does
 
-- **Tuning + articulation maps** (`guitargen/maps.py`) — data-driven, like kit
-  maps: `argent_e` / `argent_csharp` (guitar), `nolly_e` / `nolly_csharp` (bass).
+- **Tuning + articulation maps** (`guitargen/maps.py`) — built from the
+  instrument files' `riff_maps`: `argent_e` / `argent_csharp` (guitar),
+  `nolly_e` / `nolly_csharp`, `umansky_b` / `umansky_csharp` (bass),
+  `plain-guitar`, `plain-bass`, plus one map per user file (named after it).
   The `_csharp` pair sends Argent's open low string (MIDI 25). That sounds at
   22 after the measured -3 offset. Nolly's unverified offset is 0 and its floor
-  is 28, so the paired root folds to MIDI 34.
+  is 28, so the paired root folds to MIDI 34. A plain map sends no keyswitches;
+  its chord cells write root, fifth and octave out.
 - **Riff notation** (`guitargen/riffs.py`) — one 16-char bar per line:
   `.`=rest `x`=muted chug `X`=accented (power chord) `o`=let-ring root (power
   chord) `g`=ghost `4`=fourth `5`=fifth `b`=tritone `7`=min7 `h`=octave (let-ring).
@@ -65,6 +75,32 @@ David's live UI (see `docs/instruments.md`).
   staccato, `w` tremolo, `c` choke, `i` natural harmonic, `y` artificial
   harmonic. pm1–pm4 are hit arts (`"art": "pm3"`) rather than cells; `x` is pm5
   and `g` is pm1. The layer boundaries are UNVERIFIED.
+- **Keys** (optional): `--key "A minor"` or an `@key A minor` line in the riff
+  file. Root letter with `#`/`b`, then major, minor, dorian, phrygian, lydian,
+  mixolydian, locrian or harmonic minor (a bare root is major, `Em` is E minor).
+  The riff root moves to the lowest playable note that SOUNDS the tonic (the
+  map's pitch_offset applied; `--low-string` still wins), and the melodic
+  cells become scale DEGREES: `m s M`=2nd, `n 3`=3rd, `4 a`=4th, `f 5`=5th,
+  `6`=6th, `k 7`=7th, `h`=octave, chord letters `F G A B C D`=power chords on
+  degrees 2-7. `v`, `b` (tritone) and the cluster dyads stay chromatic. No key
+  = every cell keeps its fixed interval in E, exactly as before.
+- **Chord chart** (optional): `--chords "Am | F | C G"`, `--chords-file`, or
+  `@chords` lines (they join in order). `|` separates bars, chords in a bar
+  split it evenly, `.` holds the previous chord, `%` repeats the previous bar,
+  a short chart loops. Symbols are SOUNDING names: root + nothing, `m`, `5`,
+  `7`, `maj7`, `m7`, `dim`, `aug`, `sus2`, `sus4`, `add9`, `6`, `m6`, `9`,
+  optional `/bass`. The cell **`*`** strums the chord sounding at that step as
+  a real voicing (a fretboard shape from the map's `strings`, inside its range,
+  nearest the previous chord). A `5` chord on Argent fires Power Chord Sustain
+  on one note instead. The bass plays each chord's root, or its slash bass,
+  under every cell. Flags win over the file's `@` lines.
+
+  ```text
+  @key A minor
+  @chords Am | F | C G | E7
+  *_______x.x.n_f_
+  *___*___x.x.*___
+  ```
 - **Performance engine** (`guitargen/perform.py`) — deterministic musical contour
   drives dynamics (downbeats / pushes accent, ghosts sit back), RNG is only
   garnish, and a golden no-repeat rule keeps consecutive chugs off one velocity —
@@ -120,14 +156,18 @@ python reaperd.py shred --track argent-l --seed 101 --low-string 25
 ```
 
 Standalone (no REAPER): `python skills/guitar-apparatus/shredgen.py --riff demo
---part guitar --seed 101 --out out.mid`.
+--part guitar --seed 101 --out out.mid`. Extra flags: `--key "A minor"`,
+`--chords "Am | F"`, `--chords-file chart.txt`, and `--instrument-map NAME`
+(an instrument file name, a riff map name or a path to a `.json`; it replaces
+`--map` for a guitar part and `--bass-map` for a bass part).
 
 ## Two things to know
 
 1. **Root note = `low_string`.** Every interval in a riff is relative to the map's
-   `low_string` (the riff root, E=28 here). To move the key, change that one value
-   or pass `--low-string`. For a brand-new instrument whose range is unknown, the
-   `probe` riff plays sustained candidates so the floor can be found by ear.
+   `low_string` (the riff root, E=28 here). To move the key, pass `--key` (or
+   change that one value / pass `--low-string`). For a brand-new instrument,
+   run `skills/instrument-setup`; the `probe` riff plays sustained candidates
+   so the floor can be found by ear.
 
 2. **REAPER imports MIDI by reference on this build.** The inserted item points at
    the `.mid` file on disk — it is not copied into the project. So `shred` writes

@@ -33,8 +33,12 @@ guess, confirm by ear.
   - A Mysteria Atmosphere snapshot **ignored note pitch** (always a C#/G# chord);
     only Cluster layers follow the note.
   So that song sounded in C# although the riff letters were written in E.
-The same offsets drive `shred` / `band`: `guitargen` imports this module, and
-`matched_bass_root` picks the bass MIDI note from the guitar's sounding pitch.
+The same offsets drive `shred` / `band`: they live in the instrument files
+(`instruments/maps/*.json`, user files in `instruments/maps/user/` win), which
+`composer.artic` loads for both writers, and `matched_bass_root` picks the bass
+MIDI note from the guitar's sounding pitch. A library other than these three
+gets its own file through `skills/instrument-setup` (measure, record the
+keyswitches, validate, save, test-render).
 Nolly's offset of 0 is UNVERIFIED (no FFT on that library). Palm-mute layer
 splits are UNVERIFIED even bands. The F7 "Fretting Mode: Polyphonic" listing
 conflicts with MIDI 101; neither is sent.
@@ -52,7 +56,11 @@ After the song is verified (section 7), append one entry with
 line stays under 600 chars. `songs/` is gitignored: history is the user's data.
 
 Tempo, sounding key, tuning, time signature, a song map with bar counts, one
-line per instrument per section. Then build.
+line per instrument per section. Then build. A sounding key can be written
+straight into the parts: `artic.render(..., key="F# minor")` takes absolute
+note letters, and a `shred` riff takes `@key` and an `@chords` chart (real
+voicings on `*` cells, the bass on the chord roots; see
+`skills/guitar-apparatus/SKILL.md`).
 
 ## 3. Guitars: Shreddage 3.5 Argent
 
@@ -62,7 +70,8 @@ engine picks string/fret from hand position, legato, force-string and fretting
 mode [A p4].
 
 **Keyswitches (TACT, latching by default** [A p19, p24]; may share the note's
-tick [A p12]; Kontakt C-2 = 0) [A p31]:
+tick [A p12]; Kontakt C-2 = 0) [A p31]. The table below is in
+`instruments/maps/argent.json`:
 
 | MIDI | Articulation |
 |---|---|
@@ -118,7 +127,7 @@ Fingerstyle; default tuning B0 E1 A1 D2 G2 (set on the Settings page, not a
 parameter) [U p8] [L]; playable C0-C5 (24-84) [U p10]; real floor in default
 tuning is 35 (lower notes need retuning, UNVERIFIED otherwise).
 
-Keyswitches [U p8]: 0 finger alternate (default), 1/2 index/middle, 3 ghost,
+Keyswitches [U p8] (in `instruments/maps/umansky.json`): 0 finger alternate (default), 1/2 index/middle, 3 ghost,
 4/5 slap/ghost slap, 6/7 pop/ghost pop, 8 harmonic, 9 hammer/pull, 10 tapping,
 11 slide, 12 dead double thumb, 13 thump, 14/15 double thumb / pop, 16 fret-hand
 mute. Key 23 repeats the last note. Force string 122 C, 123 G, 124 D, 125 A,

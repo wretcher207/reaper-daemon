@@ -60,7 +60,7 @@ def test_count_grid_reads_a_phrase_file(real_skill, tmp_path):
     ({"phrase": "3+3", "file": "x.json"}, "ONE source"),
     ({"phrase": "3+3", "parts": "A.kick=x"}, "parts must be an object"),
     ({"phrase": "3++5"}, "character 2"),
-    ({"phrase": "3+3", "parts": {"A": {"cowbell": "x"}}}, "unknown lane"),
+    ({"phrase": "3+3", "parts": {"A": {"didgeridoo": "x"}}}, "unknown lane"),
 ])
 def test_count_grid_errors_are_structured(real_skill, arguments, needle):
     result, body = call(arguments)

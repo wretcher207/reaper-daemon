@@ -19,6 +19,12 @@ ROLE_KEYS = [
     "SPLASH_L", "SPLASH_R", "BELL",
 ]
 
+# Hand percussion and electronic voices. OPTIONAL: a map carries them only when
+# its note is known (GM Standard: General MIDI Level 1 percussion keys 37 side
+# stick, 39 hand clap, 54 tambourine, 56 cowbell, 70 maracas). They have no
+# fallback, so on a kit without them groovekit drops the hits and warns.
+OPTIONAL_ROLE_KEYS = ["CLAP", "SIDE_STICK", "TAMBOURINE", "SHAKER", "COWBELL"]
+
 
 def load_maps():
     """Return all available drum-kit maps: built-in catalog + user overlay.
@@ -85,4 +91,45 @@ ROLE_FALLBACKS = {
 
 
 def load_grooves():
-    return json.loads((_CATALOG / "grooves.json").read_text())
+    return json.loads((_CATALOG / "grooves.json").read_text(encoding="utf-8"))
+
+
+# grooves.json holds two kinds of entry, both {category, name, ...}:
+#   legacy  the metal vocabulary: "kick"/"snare" step strings (K k S - ...) and
+#           an optional "cymbal" accent lane, 16 cells per 4/4 bar. Transcribed
+#           into the DSL by hand.
+#   lanes   every other genre: "lanes" {DSL lane: DSL cells}, "grid" (cells per
+#           bar), "meter" ("N/D"), "dynamic" (pp-fff), "tempo" [lo, hi]
+#           quarter-note BPM, and optional "swing" (50-75 or "shuffle"),
+#           "swing_unit" (8|16), "timing" (human|quantized|laidback).
+#           groove_dsl() turns one into a ready DSL section.
+GENRE_FAMILIES = ("ROCK / POP / INDIE", "FUNK / SOUL / R&B",
+                  "ELECTRONIC / HIP-HOP", "JAZZ / BLUES / COUNTRY")
+
+
+def groove_dsl(groove, tempo=None, bars=None, map_name=None):
+    """A lanes-style catalog groove as DSL text, ready for groovekit.build.
+
+    tempo defaults to the middle of the groove's range; bars to the length of
+    its pattern (1 or 2); map_name adds an @map line.
+    """
+    if "lanes" not in groove:
+        raise ValueError(f"{groove.get('name')!r} is a legacy step-string groove; "
+                         "transcribe it into the DSL by hand")
+    lo, hi = groove["tempo"]
+    grid = groove["grid"]
+    pattern_bars = max(len(c) for c in groove["lanes"].values()) // grid
+    lines = [f"@tempo {int(tempo or round((lo + hi) / 2))}"]
+    if map_name:
+        lines.append(f"@map {map_name}")
+    lines.append(f"@meter {groove['meter']}")
+    if groove.get("swing") not in (None, 50):
+        lines.append(f"@swing {groove['swing']} {groove.get('swing_unit', 8)}")
+    if groove.get("timing"):
+        lines.append(f"@timing {groove['timing']}")
+    lines.append(f"[{groove['name']}] bars={bars or pattern_bars} "
+                 f"feel={groove['dynamic']}")
+    lines.append(f"grid {grid}")
+    for lane, cells in groove["lanes"].items():
+        lines.append(f"{lane} | {cells} |")
+    return "\n".join(lines) + "\n"

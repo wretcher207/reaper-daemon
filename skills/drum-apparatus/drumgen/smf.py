@@ -8,7 +8,11 @@ def _vlq(n):
     return bytes(b)
 
 
-def write_smf(events, ppq=480, tempo=120, end_tick=None):
+def write_smf(events, ppq=480, tempo=120, end_tick=None, meter=(4, 4)):
+    """meter: (num, den) for the time-signature meta; den a power of two."""
+    num, den = meter
+    if den < 1 or den & (den - 1) or not 1 <= num <= 255:
+        raise ValueError(f"time signature {num}/{den} is not writable")
     if tempo <= 0:
         raise ValueError(f"tempo must be positive, got {tempo}")
     us_per_qn = int(round(60_000_000 / tempo))
@@ -28,7 +32,7 @@ def write_smf(events, ppq=480, tempo=120, end_tick=None):
 
     trk = bytearray()
     trk += _vlq(0) + bytes([0xFF, 0x51, 0x03]) + struct.pack(">I", us_per_qn)[1:]
-    trk += _vlq(0) + bytes([0xFF, 0x58, 0x04, 4, 2, 24, 8])
+    trk += _vlq(0) + bytes([0xFF, 0x58, 0x04, num, den.bit_length() - 1, 24, 8])
     prev = 0
     for tick, kind, pitch, vel in pairs:
         dt = tick - prev; prev = tick

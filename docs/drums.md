@@ -7,6 +7,61 @@ The drum engine lives in `skills/drum-apparatus/`. It ships in the cloned
 repo, not via ReaPack. Three jobs: map any kit, profile a stem before writing
 drums, and humanize a take that already exists.
 
+## Styles
+
+The engine's velocity taste comes from the active style's `drums` section
+(`styles/neutral.json` by default, `styles/metal.json` for the original house
+rules; pick one with `REAPER_DAEMON_STYLE` or `"style"` in
+`bridge/bridge_config.json`).
+
+| | neutral | metal |
+| --- | --- | --- |
+| Kick | follows the section dynamic, 20-127 | held 96-114 |
+| Double-bass runs | follow the dynamic | start from 105-112 |
+| Left foot | only in fast kick runs | every other kick hit |
+| Cymbals | shell boost x1.05, soft ceiling under 127 | shell boost x1.12, hard clamp |
+| Per-kit bands | none | RS Monarch (below) |
+| No-repeat rule | not enforced | enforced (`goldenrule.py`) |
+| Humanize bands | wide (kick 40-124, crash 64-124) | tight (kick 96-114, crash 96-126) |
+
+Under `metal` every render and humanize pass is the same as before styles
+existed. A style file only lists what it changes; missing keys come from
+`neutral.json`. The keys are documented in
+`skills/drum-apparatus/drumgen/taste.py`.
+
+## Meters, swing and feels
+
+The groove DSL takes a time signature, swing and a timing feel, as header
+lines for every section after them or as section attributes for one:
+
+```
+@tempo 96
+@meter 7/8 2+2+3
+@swing 60 16
+@timing quantized
+```
+
+The section forms are `meter=7/8 group=2+2+3`, `swing=60 swing_unit=16` (or
+`swing=shuffle`, 66.67) and `timing=laidback` (or `quantized`, `human`).
+
+`grid N` is cells per bar in any meter (`grid 14` in 7/8 is 16ths; `grid 12`
+in 4/4 is 8th-note triplets). Accents follow the meter: beats in x/4, dotted
+quarters in 6/8 and 12/8, group starts in odd x/8 meters. New lanes `clap`,
+`side_stick`, `tambourine`, `shaker` and `cowbell` play on GM Standard (notes
+39, 37, 54, 70, 56). The full syntax is in `skills/drum-apparatus/SKILL.md`.
+
+`riff` and `profile` read the project's time signature from the `.rpp`, so a
+7/8 song is cut into 7/8 bars. `plan_humanize` takes a `meter` argument; the
+`humanize` command still reads a take as 4/4.
+
+## Groove catalog
+
+`skills/drum-apparatus/catalog/grooves.json` holds the original 50 metal
+grooves plus 39 in four genre families: ROCK / POP / INDIE, FUNK / SOUL /
+R&B, ELECTRONIC / HIP-HOP and JAZZ / BLUES / COUNTRY. Each genre entry carries
+its DSL lanes, grid, meter, dynamic, tempo range and swing or timing feel;
+`drumgen.catalog.groove_dsl()` turns one into a DSL section to start from.
+
 ## Kit maps
 
 Built-in maps in `skills/drum-apparatus/catalog/maps.json`: GM Standard,
@@ -139,8 +194,10 @@ python3 reaperd.py humanize --track drums --follow-lead   # copy the hand from y
   spread and timing looseness on top of it.
 - Fills build as a crescendo that peaks at the resolve instead of piling up
   on the ceiling.
-- The golden rule is hardline (`skills/drum-apparatus/drumgen/goldenrule.py`):
-  no drum hits the same velocity twice in a row, per drum, in time order.
+- Under the metal style the golden rule is hardline
+  (`skills/drum-apparatus/drumgen/goldenrule.py`): no drum hits the same
+  velocity twice in a row, per drum, in time order. The neutral style does not
+  enforce it.
 - `--follow-lead` reads the velocity hand out of the bars you humanized by
   hand and carries it across the rest of the take instead of the shared taste
   model. It auto-detects the first flat bar. `--example-through-bar N` sets
@@ -148,10 +205,11 @@ python3 reaperd.py humanize --track drums --follow-lead   # copy the hand from y
 - `--seed` is fixed by default, so a run is reproducible.
 
 
-## Monarch kit velocity rules (David)
+## Monarch kit velocity rules (David, metal style)
 
-Encoded in `drumgen.groovekit.VOICE_PROFILE["RS Monarch"]` and applied by
-`humanize` / `groovekit.render`. Alias: `RS_Monarch_live`.
+Encoded in `styles/metal.json` under `drums.voice_profiles["RS Monarch"]` and
+applied by `humanize` / `groovekit.render` when the metal style is active.
+Alias: `RS_Monarch_live`.
 
 | Piece | Velocity band | Notes |
 | --- | --- | --- |

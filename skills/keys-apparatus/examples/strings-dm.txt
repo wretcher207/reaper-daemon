@@ -1,0 +1,6 @@
+# String section in D minor, held and slurred. Render one file per section:
+#   python keysgen.py --chords-file examples/strings-dm.txt --pattern strings \
+#     --dynamic p --phrase cresc --keyswitches '{"legato": 24, "spiccato": 25}' \
+#     --split --out strings.mid
+Dm | Bb | F/A | C
+Gm7 | Bb/D | A7sus4 | A7

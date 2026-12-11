@@ -54,27 +54,47 @@ on this machine and wins over the catalog by name.
  "title": "Working Title", "tempo": 140, "meter": "4/4", "key": "E phrygian",
  "source": {"kind": "brief", "detail": "the brief, verbatim"},
  "parts": {"drums": "monarch-drums", "guitar_l": "argent-l", "guitar_r": "argent-r",
-           "bass": "nolly-bass", "layers": {"pad": "dark-pad"}},
+           "bass": "nolly-bass", "keys": "grand-piano",
+           "layers": {"lead": "saw-lead"}},
  "guitar_map": "argent_e",
  "sections": [
   {"name": "intro", "bars": 8, "energy": 2, "feel": "mp",
-   "description": "what this section does", "chords": "E5 | F5",
+   "description": "what this section does", "chords": "Em | C | D | Em",
    "drums": {"grid": 16, "lanes": {"kick": "X.......X.......", "ride": "x.x.x.x.x.x.x.x."}},
    "riff": ["o...............", "o.......M......."],
-   "layers": {"pad": [{"time": 0, "duration": 16, "pitch": 52, "velocity": 84}]},
+   "parts": {"keys": {"pattern": "arp", "voicing": "spread", "range": "48-84"}},
+   "layers": {"lead": [{"time": 0, "duration": 16, "pitch": 64, "velocity": 84}]},
    "wildcard": false}
  ]
 }
 ```
 
+- `meter` is `N/D` with D of 2, 4, 8 or 16 (`4/4` when absent): 3/4, 6/8,
+  12/8, 5/4, 7/8, 2/4 and so on. A bar holds N*16/D sixteenth-note cells: 16 in
+  4/4, 12 in 3/4 and 6/8, 24 in 12/8, 20 in 5/4, 14 in 7/8, 8 in 2/4. `tempo` is
+  quarter-note BPM in every meter.
 - `sections` play in order; each starts on the bar after the previous one ends.
-- `drums` lanes and cells follow the drum DSL. Leave `drums` out for silence.
-- `riff` is 16-cell guitar riff notation. It repeats to fill the section; leave
-  it out and guitars and bass rest. Bass follows the guitar riff.
-- `layers` notes are in beats from the section start.
-- `guitar_map` is optional; otherwise the guitar instrument's map is used.
+- `drums` lanes and cells follow the drum DSL. The grid defaults to the cells in
+  one bar. Leave `drums` out for silence. The drafted DSL starts with
+  `@meter N/D`.
+- `riff` is guitar riff notation, one bar per string, one cell per sixteenth
+  (16 cells in 4/4). It repeats to fill the section; leave it out and guitars
+  and bass rest. Bass follows the guitar riff. A meter other than 4/4 reaches
+  the riff engine as `--meter N/D`.
+- Chord parts: any name in `parts` other than `drums`, `guitar_l`, `guitar_r`,
+  `bass` and `layers` (for example `keys`, `pad`, `strings`, `synth`, `organ`)
+  is a chord part, one track each. A section plays it by naming it in its own
+  `parts`: `pattern` (pad, block, arp, broken, stabs, strings; default the part
+  name when that is a pattern, else block), `voicing`, `range` (`LO-HI` MIDI
+  notes; default the instrument's range), `dynamic` (ppp..fff; default the
+  section's feel) and `chords` (default the section's `chords`). The keys engine
+  (`skills/keys-apparatus/keysgen.py`) renders each section; `check` says so if
+  it is not installed.
+- `layers` notes are in beats (quarter notes) from the section start.
+- `guitar_map` is optional; otherwise the guitar instrument's map is used, then
+  the active [style](styles.md)'s default (none under `neutral`).
   `low_string` overrides the riff root note.
-- Limits: 4/4 only, one tempo per song, 1-128 bars per section.
+- Limits: one meter and one tempo per song, 1-128 bars per section.
 
 ## Flow
 
@@ -87,10 +107,11 @@ python songplan.py draft songs/working-title/sheet.json
 
 `check` lists every problem at once. `approve` stamps a hash of the sheet, so
 any later edit cancels the approval and `draft` refuses. `draft` opens a new
-project tab (the bridge's `new_project_tab`), sets the tempo, adds one track
-per part and loads its saved sound, adds a region per section, then writes the
-drums as one item, both guitars and the bass as one item each, and each layer
-as one item. Every step is reported separately. A track whose instrument has no
+project tab (the bridge's `new_project_tab`), sets the tempo and writes the
+meter into the tempo marker at bar 1, adds one track per part and loads its
+saved sound, adds a region per section, then writes the drums as one item, both
+guitars and the bass as one item each, each layer as one item, and each chord
+part as one item per section that plays it. Every step is reported separately. A track whose instrument has no
 saved sound gets its MIDI but stays silent until the sound is loaded.
 
 The draft tab is never saved for you.

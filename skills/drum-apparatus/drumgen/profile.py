@@ -124,6 +124,12 @@ def _db(x):
     return 10.0 * math.log10(x) if x > 0.0 else -120.0
 
 
+def sixteenths_per_bar(meter):
+    """16th cells in one bar; 16 when the bar is not a whole number of 16ths."""
+    n = meter[0] * 16 / meter[1]
+    return int(n) if n == int(n) and n >= 1 else 16
+
+
 def bar_grid(bar_steps, grid=16):
     """One bar of (step_index, strength) onsets as a 16-cell accent string:
     X accented, x normal, . rest. Accented = at least twice this bar's median
@@ -142,10 +148,11 @@ def bar_grid(bar_steps, grid=16):
     return "".join(cells)
 
 
-def profile_bars(samples, sr, tempo, bars, start_bar=0, hop=HOP, grid=16,
-                 origin_hops=0):
-    """The core table: one feature dict per bar. Assumes 4/4 (every stem of
-    David's so far; revisit if a 7/8 riff ever shows up).
+def profile_bars(samples, sr, tempo, bars, start_bar=0, hop=HOP, grid=None,
+                 origin_hops=0, meter=(4, 4)):
+    """The core table: one feature dict per bar. meter (num, den) sets the bar
+    length; grid (cells per bar) defaults to the bar's 16ths (16 in 4/4, 14 in
+    7/8, 12 in 6/8 and 3/4).
 
     Bars are counted from ITEM time 0, same anchor riff.py documents — a
     stem whose musical downbeat sits off the item start gets start_bar /
@@ -156,7 +163,9 @@ def profile_bars(samples, sr, tempo, bars, start_bar=0, hop=HOP, grid=16,
     use item-absolute time via integer hop arithmetic, so a windowed run
     reproduces the full run's rows exactly instead of drifting by hop
     phase. start_bar stays item-absolute."""
-    bar_s = 60.0 / tempo * 4.0
+    bar_s = 60.0 / tempo * meter[0] * 4.0 / meter[1]
+    if grid is None:
+        grid = sixteenths_per_bar(meter)
     step_s = bar_s / grid
     energy = hop_energy(samples, hop)
     lo_e, hi_e, zc = band_energies_zc(samples, sr, hop)
@@ -377,7 +386,8 @@ def profile_track(rpp_path, track_name, bars=None, start_bar=0,
     if not proj["items"]:
         raise ValueError(f"no audio items on track {track_name!r} in {rpp_path}")
     it = proj["items"][0]
-    bar_s = 60.0 / proj["tempo"] * 4.0
+    meter = proj.get("meter", (4, 4))
+    bar_s = 60.0 / proj["tempo"] * meter[0] * 4.0 / meter[1]
 
     # argparse type=float happily parses "inf" and "nan"; inf overflows the
     # read-length int() in read_wav_mono and nan dies in floor() later —
@@ -436,10 +446,11 @@ def profile_track(rpp_path, track_name, bars=None, start_bar=0,
                 "or drop it")
         bars = min(bars, cap)
     rows = profile_bars(mono, sr, proj["tempo"], bars, start_bar,
-                        origin_hops=skip_hops)
+                        origin_hops=skip_hops, meter=meter)
     bounds = find_boundaries(rows)
     segs = group_segments(rows, segment(rows, bounds))
-    return {"tempo": proj["tempo"], "sr": sr, "source": it["source"],
+    return {"tempo": proj["tempo"], "meter": f"{meter[0]}/{meter[1]}",
+            "sr": sr, "source": it["source"],
             "track": track_name, "item_count": len(proj["items"]),
             "bars": rows, "boundaries": bounds, "segments": segs}
 

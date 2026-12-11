@@ -89,6 +89,13 @@ def analyze(path, lo_hz=25, hi_hz=1000, top=8, rel=0.15):
     return dict(rms=round(float(np.sqrt((seg ** 2).mean())), 4), peaks=peaks)
 
 
+def fundamental(analysis):
+    """Sounding MIDI (float) of the lowest strong peak in an analyze() result,
+    or None for a silent capture. Check the harmonics above it agree."""
+    peaks = analysis.get("peaks") or []
+    return peaks[0][1] if peaks else None
+
+
 def offset(sent_midi, sounding_midi_float):
     """Semitone offset sent -> sounding (e.g. -3 means it sounds 3 st low)."""
     return round(sounding_midi_float) - sent_midi

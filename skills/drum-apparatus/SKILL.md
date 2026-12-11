@@ -1,6 +1,6 @@
 ---
 name: drum-apparatus
-description: Program heavy / death-metal drums into the user's live REAPER session the way David does it — kicks built off the guitar riff first, snare by his call, cymbals by feel, spicy fills, humanized at placement time. Use when the user asks for a drum groove, beat, blast, breakdown, fill, or a multi-section drum part, says "give me a <subgenre> groove" / "program drums for this riff", or asks to analyze/profile a guitar track to plan drums (open vs muted, tremolo, breakdowns, section map). Drops generated MIDI into REAPER via the agent bridge.
+description: Program drums in any genre into the user's live REAPER session, in any meter, straight, swung or quantized, with kicks built off the guitar riff first, snare by the user's call, cymbals by feel and fills, humanized at placement time. Under the metal style this is David's heavy / death-metal SOP. Use when the user asks for a drum groove, beat, blast, breakdown, fill, or a multi-section drum part, says "give me a <genre> groove" / "program drums for this riff", or asks to analyze/profile a guitar track to plan drums (open vs muted, tremolo, breakdowns, section map). Drops generated MIDI into REAPER via the agent bridge.
 ---
 
 # Drum Apparatus — David's drum-programming SOP
@@ -9,6 +9,28 @@ This is how David programs drums. Follow the order. The cardinal sin is starting
 from a named groove in the catalog — David does NOT think that way. He builds the
 beat from the riff up. The catalog is a vocabulary to reach into mid-build, not a
 menu to order from.
+
+## Styles: whose taste the engine plays
+
+The velocity taste is not hard-coded. The engine reads the active style's
+`drums` section (`styles/<name>.json`, chosen by `REAPER_DAEMON_STYLE`, then
+`"style"` in `bridge/bridge_config.json`, else `neutral`):
+
+- **metal** is David's rig and everything in this file: kicks held 96-114, the
+  double-bass run band 105-112, the RS Monarch per-kit bands and rimshot snare,
+  loud cymbals, every other kick on the left foot, and the golden rule enforced.
+  Output under metal is the same as before styles existed.
+- **neutral** (the default): the kick follows the section dynamic (20-127), run
+  kicks too; wider bands; cymbals not pinned loud and a soft ceiling instead of
+  a flat 127 clamp; no per-kit profile; only fast kick runs use the left foot,
+  so an ordinary groove stays on one kick sound with closed hats closed; the
+  no-repeat rule is not enforced (`goldenrule.py` is still there to call).
+
+A per-render param (`kick_vel_min`, `kick_vel_max`, `kick_run_band`) still
+overrides the style, and `groovegen.py --style metal` / `build(..., style=)`
+pick one for a single render. The procedure below is David's SOP; with
+another user, take their call on kicks, snare and cymbals the same way, and
+pick the meter, feel and catalog family that fit their genre.
 
 Prefer the REAPER MCP tools when they're connected (`profile_track`, `riff_grid`,
 `insert_groove`, `humanize_take`). The `reaperd.py` commands below run from the
@@ -153,7 +175,10 @@ stuffed with them; both are good.
 - Fill velocity shape: start lower, ramp up across the kit — especially coming off
   the highest tom, low→high gives the real rolling sound.
 
-## Humanization — the golden rules (applied at placement time)
+## Humanization — the golden rules (applied at placement time, metal style)
+Under `neutral`, rules 2-8 still describe good drumming, but the engine does
+not force rule 1 and does not clamp to David's bands.
+
 David humanizes as he places each note (nudging velocity 2–3 notches per hit), not
 in a final pass. So the engine bakes these in at render time — the output is
 already humanized, nothing to fix after. These are physics, not taste:
@@ -250,8 +275,11 @@ Three things to hold onto:
 - **Monarch kit → rimshot snare, held 90–110.** The rimshot is fuller/louder; it's
   his go-to snare on Monarch, and it runs hot (loud-as-fuck by design).
   *(in code: groovekit VOICE_PROFILE["RS Monarch"])*
-- These live in `VOICE_PROFILE` (per map) + `KICK_VEL_MAX` in groovekit.render. As
-  new kits get preferences, add a profile entry — don't hardcode in the render loop.
+- These live in `styles/metal.json` under `drums` (`voice_profiles` per map,
+  `kick_vel_min` / `kick_vel_max`, `kick_run_band`). As new kits get
+  preferences, add a profile entry to a style, never to the render loop. The
+  module constants (`groovekit.VOICE_PROFILE`, `KICK_VEL_MAX`, ...) keep the
+  metal values for old imports only.
 
 ## Ground truth from David's own part (reverse-engineered, Monarch)
 Decoded from a full part he programmed by hand (skill-build.RPP, bars 1–4). Treat
@@ -306,12 +334,64 @@ spread never sounds like him. Consistent with the earlier skill-build read
 
 ## Params that matter
 The live engine (`groove` + the DSL) exposes: `@tempo`, `@map`, `@seed`,
-per-section `bars` / `feel` (pp-fff) / `grid`, and the cell articulations
-(`x` hit, `X` accent, `o` ghost, `f` flam). Humanization (velocity model,
-fatigue envelope, weak foot, golden rule, timing jitter) happens in the engine
-at render time — there are no `humanize` / `push_pull` / `power_hand` /
-`fills` knobs (those belonged to the removed legacy renderer). Tighter or
-looser: change `feel` or re-roll `@seed`; write fills as explicit lanes.
+per-section `bars` / `feel` (pp-fff, the dynamic) / `grid`, and the cell
+articulations (`x` hit, `X` accent, `o` ghost, `f` flam). Humanization
+(velocity model, fatigue envelope, weak foot, golden rule, timing jitter)
+happens in the engine at render time — there are no `humanize` / `push_pull` /
+`power_hand` / `fills` knobs (those belonged to the removed legacy renderer).
+Tighter or looser: change `feel` or re-roll `@seed`; write fills as explicit
+lanes.
+
+### Meter, swing and timing
+Header lines set these for every section after them; the bracketed section
+attributes override one section.
+
+| Header | Section attribute | Meaning |
+| --- | --- | --- |
+| `@meter 7/8` | `meter=7/8` | Bar length: N*4/D quarter notes. Default 4/4. |
+| `@meter 7/8 3+2+2` | `group=3+2+2` | Accent grouping in denominator notes. |
+| `@swing 66` | `swing=66` | Swing 8th pairs: the off note lands at 66% of the pair. 50 = straight, 75 = dotted, `shuffle` = 66.67 (triplet), `straight` = 50. |
+| `@swing 58 16` | `swing=58 swing_unit=16` | Swing 16th pairs instead. |
+| `@timing quantized` | `timing=quantized` | No micro-timing and no random velocity wobble (drum machine). Accents, the dynamic and swing still apply. |
+| `@timing laidback` | `timing=laidback` | Human timing, with snare / clap / side stick ~0.035 of a beat behind. |
+| `@timing human` | `timing=human` | The default jitter. |
+
+`grid N` is always cells per bar, so one step is (bar length / N): `grid 16`
+in 4/4 is 16ths, `grid 12` or `grid 24` in 4/4 are 8th- or 16th-note
+triplets, `grid 12` in 6/8 is 16ths, `grid 14` in 7/8 is 16ths. Lanes are a
+multiple of the grid as before. Accents follow the meter: every beat in x/2
+and x/4 (5/4 = 3+2, 6/4 = 3+3 and 7/4 = 4+3 also lift the second group),
+dotted quarters in 6/8, 9/8 and 12/8, and group starts in other x/8 meters
+(default 2s with a closing 3: 5/8 = 2+3, 7/8 = 2+2+3). Swing remaps every
+position inside each pair, so finer notes keep their order; leave it off on
+triplet grids. The MIDI file carries the first section's time signature, and
+`info["meters"]` lists each section's. `@tempo` is quarter notes per minute in
+every meter.
+
+```
+@tempo 92
+@meter 12/8
+[verse] bars=4 feel=mf
+grid 12
+kick  | x.....x..... |
+snare | ...X.....X.. |
+hat_c | XxxXxxXxxXxx |
+[bridge] bars=2 meter=4/4 swing=shuffle
+grid 8
+ride  | x.xxx.xx |
+```
+
+### Hand percussion lanes
+`clap`, `side_stick` (cross stick), `tambourine`, `shaker`, `cowbell`. GM
+Standard maps them (39, 37, 54, 70 maracas, 56). The other shipped kits have
+no verified note for them, so their hits are dropped and the build's warnings
+name the lane; add the roles `CLAP`, `SIDE_STICK`, `TAMBOURINE`, `SHAKER`,
+`COWBELL` to a kit with `add-map` when you know its notes.
+
+### Humanizing a take in another meter
+`drumgen.humanize.plan_humanize(..., meter="7/8")` (or `(7, 8)`, `"7/8 3+2+2"`)
+sets the bar length and where the accents fall; without it a take is read as
+4/4. `stamp` passes the range's time signature itself.
 
 ## Breakdowns (read this — they are NOT grooves)
 A breakdown is spaced stabs + silence + naked kick chug, with a cymbal on the BIG
@@ -326,10 +406,22 @@ Authoring your own: add a `cymbal` step-string (`X`=crash, `C`=china, `p`=splash
 cross-bar indexing handles it.
 
 ## Catalog (vocabulary, not a menu)
-50 grooves across 10 subgenres (DEATH METAL, SLAM DEATH, BLACK METAL, GRINDCORE,
-METALCORE, DOOM & SLUDGE, PROGRESSIVE METAL, ROCK, THRASH METAL, BREAKDOWNS) in
-`catalog/grooves.json`. Reach into these for patterns mid-build — but the beat is
-built from the riff (step 1), not selected from this list.
+`catalog/grooves.json` holds two kinds of entry:
+
+- 50 metal grooves across 10 subgenres (DEATH METAL, SLAM DEATH, BLACK METAL,
+  GRINDCORE, METALCORE, DOOM & SLUDGE, PROGRESSIVE METAL, ROCK, THRASH METAL,
+  BREAKDOWNS) as `kick` / `snare` / `cymbal` step strings. Transcribe by hand.
+- 39 genre grooves in four families, ROCK / POP / INDIE, FUNK / SOUL / R&B,
+  ELECTRONIC / HIP-HOP and JAZZ / BLUES / COUNTRY (straight 8ths, motorik,
+  train beats, ghost-note funk, a Purdie-style half-time shuffle, house,
+  techno, boom bap, trap rolls, two-step, jazz ride, jazz waltz, 12/8 blues,
+  Texas shuffle, country two-step, 6/8 and more). Each carries DSL `lanes`,
+  its `grid`, `meter`, `dynamic`, a `tempo` range and any `swing` /
+  `swing_unit` / `timing`. `drumgen.catalog.groove_dsl(groove, tempo=,
+  bars=, map_name=)` turns one into a DSL section to edit.
+
+Reach into these for patterns mid-build — but the beat is built from the riff
+(step 1), not selected from this list.
 
 ## Drum kit maps (MIDI note assignments)
 `catalog/maps.json` maps drum roles (KICK_R, SNARE, etc.) to MIDI notes. `--map
