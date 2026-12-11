@@ -887,3 +887,78 @@ def test_auth_token_reads_numbers_and_a_bom_like_the_bridge(root):
         with open(cfg, "w", encoding="utf-8") as f:
             f.write(raw)
         assert reaperd._auth_token(root) == want, raw
+
+
+# --- styles: band/shred defaults and the replace span --------------------------
+
+def _band(root, *extra):
+    return reaperd.main(["--bridge-root", root, "band", *extra])
+
+
+def test_band_under_neutral_names_the_missing_tracks(root, monkeypatch, capsys):
+    monkeypatch.setattr(reaperd, "status_ok", lambda *a, **k: True)
+    monkeypatch.setattr(reaperd, "render_band", lambda *a, **k: pytest.fail("rendered"))
+    assert _band(root) == 1
+    err = capsys.readouterr().err
+    assert "no guitar_l, guitar_r, bass, drums, map given" in err
+
+
+def test_band_under_metal_keeps_the_owner_defaults(root, monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    monkeypatch.setattr(reaperd, "status_ok", lambda *a, **k: True)
+    got = {}
+    monkeypatch.setattr(reaperd, "render_band",
+                        lambda br, **kw: got.update(kw) or (0, []))
+    assert _band(root) == 0
+    assert {k: got[k] for k in ("guitar_l", "guitar_r", "bass", "drums", "map_name",
+                                "drum_map", "bass_map")} == {
+        "guitar_l": "argent-l", "guitar_r": "argent-r", "bass": "nolly-bass-library",
+        "drums": "rs-drums-monarch", "map_name": "argent_e", "drum_map": "RS Monarch",
+        "bass_map": "nolly_e"}
+
+
+def test_shred_under_neutral_needs_a_map(root, monkeypatch, capsys):
+    monkeypatch.setattr(reaperd, "status_ok", lambda *a, **k: True)
+    assert reaperd.main(["--bridge-root", root, "shred", "--track", "Gtr"]) == 1
+    assert "no map given" in capsys.readouterr().err
+
+
+def _write_midi(path, quarter_notes, division=96):
+    end = quarter_notes * division
+    vlq = bytes([0x80 | (end >> 7), end & 0x7F])  # two bytes is enough here
+    body = b"\x00\x90\x28\x64" + vlq + b"\x80\x28\x00\x00\xff\x2f\x00"
+    with open(path, "wb") as f:
+        f.write(b"MThd\x00\x00\x00\x06\x00\x00\x00\x01" + division.to_bytes(2, "big")
+                + b"MTrk" + len(body).to_bytes(4, "big") + body)
+
+
+def test_midi_length_reads_the_last_track_end(tmp_path):
+    path = str(tmp_path / "a.mid")
+    _write_midi(path, 12)
+    assert reaperd.midi_length_qn(path) == 12
+    assert reaperd.midi_length_qn(str(tmp_path / "missing.mid")) is None
+
+
+@pytest.mark.parametrize("tempo,span", [
+    (90, {"length_seconds": 8.0}),   # 12 quarter notes at 90 BPM
+    (None, {"length_bars": 3}),      # the project's own tempo map
+])
+def test_replace_clears_only_the_rendered_span(root, monkeypatch, tempo, span):
+    midi = os.path.join(root, "r.mid")
+
+    class Proc:
+        returncode, stdout, stderr = 0, "", ""
+
+    def run(argv, **kw):
+        _write_midi(midi, 12)
+        return Proc()
+
+    monkeypatch.setattr(reaperd.subprocess, "run", run)
+    sent = []
+    rc, _ = reaperd._render_insert(
+        root, ["gen"], midi, track="Gtr", position=4.0, tempo=tempo, replace=True,
+        tag="t", sender=lambda kind, payload, ms: sent.append((kind, payload)) or {"ok": True})
+    assert rc == 0
+    kind, payload = sent[0]
+    assert kind == "delete_items_in_range"
+    assert {k: v for k, v in payload.items() if k.startswith("length")} == span

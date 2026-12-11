@@ -31,6 +31,7 @@ import argparse
 import datetime
 import glob
 import json
+import math
 import os
 import platform
 import re
@@ -1102,6 +1103,98 @@ def _discard(path):
         pass
 
 
+STYLE_KEYS = {"map": "guitar_map"}  # call parameter -> styles "defaults" key
+
+
+def style_defaults(br, tool, given, required=()):
+    """Fill each None in `given` ({param: value}) from the active style's
+    defaults. Returns (filled, error): error names every `required` param still
+    missing, so a neutral-style call fails before anything renders or sends."""
+    import styles
+    try:
+        style = styles.load(bridge_root=br)
+    except (styles.StyleError, OSError, ValueError) as e:
+        return given, f"{tool}: the active style cannot be read: {e}"
+    found = style.get("defaults") or {}
+    filled = {k: (v if v is not None else found.get(STYLE_KEYS.get(k, k)))
+              for k, v in given.items()}
+    if given.get("map") is not None and "bass_map" in given:
+        # The style's bass map pairs with the style's guitar map. A guitar map
+        # the caller chose keeps the engine's own pair for it.
+        filled["bass_map"] = given["bass_map"]
+    missing = [k for k in required if not filled.get(k)]
+    if missing:
+        return filled, (
+            f"{tool}: no {', '.join(missing)} given, and the active style "
+            f"'{style.get('name', '?')}' sets no default for "
+            f"{'it' if len(missing) == 1 else 'them'}. Pass "
+            f"{'it' if len(missing) == 1 else 'them'}, or pick a style that sets "
+            "defaults (`reaperd.py style metal`, or your own: docs/styles.md).")
+    return filled, None
+
+
+def band_defaults(br, tool, given):
+    """style_defaults for the four-track band, keyed for render_band. The drum
+    map stays optional: without one the DSL's @map or GM Standard plays."""
+    filled, err = style_defaults(br, tool, given, required=(
+        "guitar_l", "guitar_r", "bass", "drums", "map"))
+    filled["map_name"] = filled.pop("map")
+    return filled, err
+
+
+def midi_length_qn(path):
+    """Length of a Standard MIDI File in quarter notes (the last track end),
+    or None when it cannot be read. `replace` clears this much, not a guess."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        if data[:4] != b"MThd":
+            return None
+        hlen = int.from_bytes(data[4:8], "big")
+        ntrks = int.from_bytes(data[10:12], "big")
+        division = int.from_bytes(data[12:14], "big")
+        if division & 0x8000 or not division:
+            return None  # SMPTE time: no quarter notes to count
+        pos, longest = 8 + hlen, 0
+        for _ in range(ntrks):
+            if data[pos:pos + 4] != b"MTrk":
+                return None
+            end = pos + 8 + int.from_bytes(data[pos + 4:pos + 8], "big")
+            pos, tick, status = pos + 8, 0, 0
+            while pos < end:
+                delta = 0
+                while True:
+                    b = data[pos]
+                    pos += 1
+                    delta = (delta << 7) | (b & 0x7F)
+                    if not b & 0x80:
+                        break
+                tick += delta
+                st = status
+                if data[pos] & 0x80:
+                    st = data[pos]
+                    pos += 1
+                if st in (0xF0, 0xF7, 0xFF):  # never a running status
+                    if st == 0xFF:
+                        pos += 1  # meta type
+                    n = 0
+                    while True:
+                        b = data[pos]
+                        pos += 1
+                        n = (n << 7) | (b & 0x7F)
+                        if not b & 0x80:
+                            break
+                    pos += n
+                else:
+                    status = st
+                    pos += 1 if st & 0xF0 in (0xC0, 0xD0) else 2
+            longest = max(longest, tick)
+            pos = end
+        return longest / division
+    except (OSError, IndexError):
+        return None
+
+
 def _persist_midi(br, prefix, slug):
     """A persistent path under rendered-midi/ for a render.
 
@@ -1160,9 +1253,17 @@ def _render_insert(br, gen_argv, midi, *, track, position, tempo, replace, tag,
         pos = ({"type": "time", "seconds": float(seconds)}
                if seconds is not None else {"type": "cursor"})
     if replace and seconds is not None:
+        # Clear only the span this render covers, so later sections on the
+        # track survive a re-cut. With a tempo the insert sets it, so seconds
+        # are exact; without one, bars of the project's own tempo map. An
+        # unreadable render falls back to the old 600 s sweep.
+        qn = midi_length_qn(midi)
+        span = ({"length_seconds": 600} if not qn else
+                {"length_seconds": round(qn * 60.0 / tempo, 6)} if tempo else
+                {"length_bars": max(1, math.ceil(qn / 4))})
         sender("delete_items_in_range",
                {**sel, "range": {"type": "time", "seconds": float(seconds)},
-                "length_seconds": 600}, 10000)
+                **span}, 10000)
     payload = {**sel, "midi_path": midi, "position": pos}
     if tempo is not None:
         payload["project_tempo"] = tempo
@@ -1218,14 +1319,19 @@ def render_groove(br, *, dsl_path=None, dsl_text=None, track=None, kit_map=None,
 
 def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
                  bars_file=None, low_string=None, position=None, replace=False,
-                 sender=None, tag=None, bass_map=None, guitar_root=None):
+                 sender=None, tag=None, bass_map=None, guitar_root=None, meter=None):
     """Render one humanized guitar/bass part and insert it. Returns (rc, message).
-    Shared by `cmd_shred`, `band`'s three string legs, and the MCP tool."""
+    Shared by `cmd_shred`, `band`'s three string legs, and the MCP tool.
+    `meter` "N/D" other than 4/4 reaches the engine as --meter N/D."""
     tag = tag or f"shred/{part}"
+    if not map_name:
+        return 1, f"[{tag}] ERROR: no guitar map given (the active style sets none)"
     shredgen, midi, gen = _shred_gen_argv(
         br, part=part, track=track, seed=seed, map_name=map_name, tempo=tempo,
         riff=riff, bars_file=bars_file, low_string=low_string, bass_map=bass_map,
         guitar_root=guitar_root)
+    if meter and meter != "4/4":
+        gen += ["--meter", meter]
     if not os.path.isfile(shredgen):
         return 1, f"[{tag}] ERROR: guitar engine not found at {shredgen}"
     if bars_file and not os.path.isfile(bars_file):
@@ -1234,11 +1340,34 @@ def render_shred(br, *, part, track, seed, map_name, tempo=None, riff=None,
                           tempo=tempo, replace=replace, tag=tag, sender=sender)
 
 
+def render_keys(br, *, track, chords, bars, pattern, meter="4/4", key=None,
+                mode=None, voicing=None, note_range=None, tempo=None, seed=None,
+                dynamic=None, position=None, replace=False, sender=None, tag="keys"):
+    """Render a chord chart through the keys engine and insert it. Returns
+    (rc, message). `note_range` is "LO-HI" MIDI notes."""
+    keysgen = os.path.join(br, "skills", "keys-apparatus", "keysgen.py")
+    if not os.path.isfile(keysgen):
+        return 1, (f"[{tag}] ERROR: keys engine not found at {keysgen}; this "
+                   "install has no keys engine, so chord parts cannot draft yet")
+    name = track if isinstance(track, str) and track else "keys"
+    midi = _persist_midi(br, "keys", f"{name}-{pattern}-{seed}")
+    gen = [sys.executable, keysgen, "--chords", chords, "--meter", meter,
+           "--bars", str(bars), "--pattern", pattern, "--out", midi]
+    for flag, value in (("--key", key), ("--mode", mode), ("--voicing", voicing),
+                        ("--range", note_range), ("--tempo", tempo),
+                        ("--seed", seed), ("--dynamic", dynamic)):
+        if value is not None:
+            gen += [flag, str(value)]
+    return _render_insert(br, gen, midi, track=track, position=position,
+                          tempo=tempo, replace=replace, tag=tag, sender=sender)
+
+
 def render_band(br, *, guitar_l, guitar_r, bass, drums, riff=None, bars_file=None,
-                dsl=None, map_name="argent_e", drum_map="RS Monarch",
+                dsl=None, map_name, drum_map=None,
                 seeds=(101, 202, 303), low_string=None, position=0.0, tempo=None,
                 replace=True, sender=None, bass_map=None):
-    """Lay down (or re-cut) the whole four-track jam.
+    """Lay down (or re-cut) the whole four-track jam. Callers resolve the
+    track and map names (style_defaults) before calling.
 
     Returns (rc_total, [(rc, message), ...]) — one entry per leg, in cut order,
     so a caller can route each message by its OWN result instead of sniffing
@@ -1356,33 +1485,45 @@ def cmd_shred(args):
     if not status_ok(br, quiet=True):
         print("[shred] REAPER is DOWN — relaunch it, nothing inserted.", file=sys.stderr)
         return 1
+    names, err = style_defaults(br, "shred", {
+        "map": args.map, "bass_map": getattr(args, "bass_map", None)},
+        required=("map",))
+    if err:
+        print(f"[shred] ERROR: {err}", file=sys.stderr)
+        return 1
     print(f"[shred] Rendering {args.part}: {args.bars_file or args.riff}")
     rc, msg = render_shred(br, part=args.part, track=args.track, seed=args.seed,
-                           map_name=args.map, tempo=args.tempo, riff=args.riff,
+                           map_name=names["map"], tempo=args.tempo, riff=args.riff,
                            bars_file=args.bars_file, low_string=args.low_string,
                            position=args.position,
                            replace=getattr(args, "replace", False),
-                           bass_map=getattr(args, "bass_map", None))
+                           bass_map=names["bass_map"])
     print(msg, file=(sys.stderr if rc else sys.stdout))
     return rc
 
 
 def cmd_band(args):
-    """Lay down (or re-cut) a whole four-track metal jam in ONE command: two
+    """Lay down (or re-cut) a whole four-track jam in ONE command: two
     double-tracked guitars, a locked bass, and drums — replacing whatever is on
     those tracks. This is the smooth path: one line instead of clear+insert x4.
+    Track and map names left out come from the active style.
     """
     br = args.bridge_root
     if not status_ok(br, quiet=True):
         print("[band] REAPER is DOWN — relaunch it, nothing inserted.", file=sys.stderr)
         return 1
+    names, err = band_defaults(br, "band", {
+        "guitar_l": args.guitar_l, "guitar_r": args.guitar_r, "bass": args.bass,
+        "drums": args.drums, "map": args.map, "drum_map": args.drum_map,
+        "bass_map": getattr(args, "bass_map", None)})
+    if err:
+        print(f"[band] ERROR: {err}", file=sys.stderr)
+        return 1
     seeds = [int(s) for s in args.seeds.split(",")] if args.seeds else [101, 202, 303]
     rc_total, results = render_band(
-        br, guitar_l=args.guitar_l, guitar_r=args.guitar_r, bass=args.bass,
-        drums=args.drums, riff=args.riff, bars_file=args.bars_file, dsl=args.dsl,
-        map_name=args.map, drum_map=args.drum_map, seeds=seeds,
+        br, riff=args.riff, bars_file=args.bars_file, dsl=args.dsl, seeds=seeds,
         low_string=args.low_string, position=args.position, tempo=args.tempo,
-        replace=not args.no_replace, bass_map=getattr(args, "bass_map", None))
+        replace=not args.no_replace, **names)
     for rc, msg in results:
         # A leg that failed says so on stderr; the ones that landed stay on
         # stdout, so a half-cut jam is still readable in a pipe.
@@ -2184,20 +2325,20 @@ def build_parser():
 
     s = sub.add_parser("band",
                        help="lay down / re-cut a whole 4-track jam in one command")
-    s.add_argument("--guitar-l", default="argent-l", help="left guitar track")
-    s.add_argument("--guitar-r", default="argent-r", help="right guitar track")
-    s.add_argument("--bass", default="nolly-bass-library", help="bass track")
-    s.add_argument("--drums", default="rs-drums-monarch", help="drum track")
+    s.add_argument("--guitar-l", default=None, help="left guitar track (default: the style's)")
+    s.add_argument("--guitar-r", default=None, help="right guitar track (default: the style's)")
+    s.add_argument("--bass", default=None, help="bass track (default: the style's)")
+    s.add_argument("--drums", default=None, help="drum track (default: the style's)")
     s.add_argument("--riff", default="demo", help="built-in riff: demo | probe")
     s.add_argument("--bars-file", default=None,
                    help="custom guitar riff: text file, one bar per line")
     s.add_argument("--dsl", default=None,
                    help="drum DSL (default: bundled examples/jam-e.dsl)")
-    s.add_argument("--map", default="argent_e", help="guitar tuning map")
+    s.add_argument("--map", default=None, help="guitar tuning map (default: the style's)")
     s.add_argument("--bass-map", default=None,
-                   help="bass map (default: the guitar map's pair). "
-                        "umansky_b locks the sounded octave; nolly_e is the default")
-    s.add_argument("--drum-map", default="RS Monarch", help="drum-kit map")
+                   help="bass map (default: the guitar map's pair)")
+    s.add_argument("--drum-map", default=None,
+                   help="drum-kit map (default: the style's, else the DSL's @map)")
     s.add_argument("--seeds", default="101,202,303",
                    help="comma seeds for guitar-l, guitar-r, bass")
     s.add_argument("--low-string", type=int, default=None,
@@ -2217,7 +2358,7 @@ def build_parser():
                    help="built-in riff: demo | probe (ignored with --bars-file)")
     s.add_argument("--bars-file", default=None,
                    help="custom riff: text file, one 16-char bar per line")
-    s.add_argument("--map", default="argent_e", help="tuning map (guitar part)")
+    s.add_argument("--map", default=None, help="tuning map (default: the style's)")
     s.add_argument("--bass-map", default=None,
                    help="bass map when --part bass (default: the guitar map's pair)")
     s.add_argument("--seed", type=int, default=0x5152, help="RNG seed")
@@ -2318,6 +2459,10 @@ def build_parser():
                    help="plan and print the summary without writing")
     s.set_defaults(func=cmd_humanize)
 
+    s = sub.add_parser("style", help="show the active style, or switch to another")
+    s.add_argument("name", nargs="?", help="style to make active (styles/<name>.json)")
+    s.set_defaults(func=cmd_style)
+
     s = sub.add_parser("list-maps", help="print available drum-kit maps")
     s.set_defaults(func=cmd_list_maps)
 
@@ -2391,6 +2536,34 @@ def build_parser():
     from drum_workshop import add_parser as add_workshop_parser
     add_workshop_parser(sub)
     return p
+
+
+def cmd_style(args):
+    """Show the active style and the ones on disk, or switch the active one."""
+    import styles
+    br = args.bridge_root
+    if args.name:
+        try:
+            path = styles.set_active(args.name, bridge_root=br)
+        except styles.StyleError as e:
+            print(f"[style] ERROR: {e}", file=sys.stderr)
+            return 1
+        print(f"[style] active style is now {args.name} (written to {path}). "
+              "MCP clients get its instructions on their next connection.")
+        if os.environ.get("REAPER_DAEMON_STYLE"):
+            print("[style] note: REAPER_DAEMON_STYLE is set in this environment "
+                  "and still wins over the config file.")
+        return 0
+    active = styles.active_name(br)
+    print(f"active: {active}"
+          + ("  (from REAPER_DAEMON_STYLE)" if os.environ.get("REAPER_DAEMON_STYLE") else ""))
+    for name in styles.names():
+        try:
+            desc = styles.load(name, bridge_root=br).get("description", "")
+        except (styles.StyleError, OSError, ValueError) as e:
+            desc = f"(unreadable: {e})"
+        print(f"{'*' if name == active else ' '} {name}: {desc}")
+    return 0
 
 
 def cmd_recipe(args):

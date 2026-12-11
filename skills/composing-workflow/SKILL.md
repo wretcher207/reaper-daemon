@@ -5,11 +5,14 @@ description: Compose and write full song parts (guitars, bass, drums, atmosphere
 
 # Composing workflow
 
-> **MANDATORY.** Every agent composing through Reaper Daemon follows this skill and
+> **MANDATORY when the active style has `"song_history": true`** (the `metal`
+> style; check with `history.required()` or `python reaperd.py style`). Then every
+> agent composing through Reaper Daemon follows this skill and
 > `docs/composing-workflow.md`. Before planning: `print(history.recent())` (last ~10
 > songs; never read the whole file) and pick a clearly different key/tempo/feel/riff
 > concept unless the user asks for similarity. After verification:
-> `history.append_song(...)` once.
+> `history.append_song(...)` once. Under other styles the history steps are off and
+> the rest of this skill is the recommended practice for sampled instruments.
 
 Full guide: `docs/composing-workflow.md`. Read sections 1, 7 and the instrument
 section you are writing before you write MIDI.
@@ -55,7 +58,7 @@ rep = verify.replace_section(send, "Guitar L", artic.to_events(ev), bpm=140,
 | `composer/artic.py` | token DSL -> keyswitches, lengths, velocities, overlap clamp |
 | `composer/cymbals.py` | phrase rotation, downbeats, guitar-accent hits, chokes, golden rule |
 | `composer/measure.py` | temporary probe item + solo + capture + FFT; always cleans up |
-| `composer/history.py` | `recent(n=10)` compact tail, `append_song(**fields)` capped line; `songs/history.jsonl` (gitignored user data) |
+| `composer/history.py` | `required()` (active style keeps history?), `recent(n=10)` compact tail, `append_song(**fields)` capped line; `songs/history.jsonl` (gitignored user data) |
 | `composer/verify.py` | scoped delete, insert, read-back checks, L/R differ |
 | `tests/test_composer.py` | offline tests (`python -m pytest skills/composing-workflow/tests`) |
 

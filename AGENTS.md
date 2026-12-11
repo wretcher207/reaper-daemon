@@ -3,9 +3,20 @@
 Cross-platform local bridge for controlling a running REAPER instance through MCP or
 the zero-dependency `reaperd.py` CLI.
 
-## Hard rule: composing
+## Styles
 
-Any agent composing or writing song parts through the daemon MUST follow the composing
+Taste lives in a style preset (`styles.py`, `styles/*.json`, guide in
+`docs/styles.md`), not in the engines. The active one comes from
+`REAPER_DAEMON_STYLE`, else `"style"` in `bridge/bridge_config.json`, else
+`neutral`. `python reaperd.py style` shows it; `get_status` reports it. It sets
+the MCP server's startup instructions, the track and map names `band`/`cut_band`/
+`shred`/`insert_riff` use when a call leaves them out (neutral sets none, so the
+call must name them), and whether the composing workflow below is mandatory.
+
+## Hard rule: composing (styles with song_history, e.g. metal)
+
+When the active style has `"song_history": true` (the `metal` style does), any
+agent composing or writing song parts through the daemon MUST follow the composing
 workflow. No exceptions for one-off scripts or "quick" parts:
 
 1. Read `skills/composing-workflow/SKILL.md` and the relevant sections of
@@ -14,6 +25,10 @@ workflow. No exceptions for one-off scripts or "quick" parts:
    one-line entries; never open the full `songs/history.jsonl`). Choose a clearly
    different key, tempo, feel and riff concept unless the user asks for similarity.
 3. After the song is verified, append exactly one entry with `history.append_song()`.
+
+`history.required()` answers whether the active style makes this mandatory. Under
+a style without song history the workflow guide is still the best practice for
+sampled instruments, but the history steps are not required.
 
 ## Read only what the task needs
 

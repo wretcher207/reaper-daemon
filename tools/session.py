@@ -4,12 +4,16 @@
     python tools/session.py start opus          # every MCP call is logged from now
     python tools/session.py stop                # stop logging, stamp the end time
     python tools/session.py report opus --project song.rpp [--template t.rpp]
+                                        [--challenge thall|none]
 
 The MCP server appends to logs/sessions/<run>.jsonl while logs/sessions/ACTIVE
 names the run, so any client (Claude Code, Codex, Grok) is recorded the same way.
-The report covers time, every call, every error, what was written, and checks the
-saved project against the fixed thall challenge rules (see PROMPT.md); tempo, key
-and structure are the model's choice, so they are reported, not judged.
+The report covers time, every call, every error and what was written. With a
+challenge preset it also checks the saved project against that challenge's rules.
+The one shipped preset, "thall", is the original author's own model challenge
+(see PROMPT.md): his five-track rig, so it only means something on that rig. It
+is the default under the metal style and off otherwise. Tempo, key and structure
+are the model's choice, so they are reported, not judged.
 """
 import argparse
 import collections
@@ -25,11 +29,24 @@ SESSION_DIR = os.path.join(ROOT, "logs", "sessions")
 ACTIVE = os.path.join(SESSION_DIR, "ACTIVE")
 
 WRITE_TOOLS = re.compile(r"insert|groove|riff|band|humanize|midi|delete|item|automation")
+# The owner's "thall challenge" preset: his rig's track names, not a general rule.
 LENGTH = (150, 270)  # 2:30 to 4:30
 INSTRUMENTS = ["argent-l", "argent-r", "djinnbass", "rs-drums-monarch", "mysteria-voices"]
-# lowest real pitch per track; notes under it are keyswitches
+# lowest real pitch per track on that rig; notes under it are keyswitches
 KEYSWITCH_BELOW = {"argent-l": 25, "argent-r": 25, "djinnbass": 24}
 CHOIR_RANGE = (36, 84)
+CHALLENGES = {"thall": {"length": LENGTH, "instruments": INSTRUMENTS,
+                        "choir_track": "mysteria-voices", "choir_range": CHOIR_RANGE}}
+
+
+def default_challenge():
+    """"thall" under the metal style (the owner's house style), else none."""
+    sys.path.insert(0, ROOT)
+    try:
+        import styles
+        return "thall" if styles.active_name(ROOT) == "metal" else "none"
+    except ImportError:
+        return "none"
 
 
 def _meta_path(run):
@@ -199,9 +216,11 @@ def song_facts(proj):
     return out
 
 
-def check_rules(proj, template):
+def check_rules(proj, template, challenge=CHALLENGES["thall"]):
     out, by = [], {t["name"]: t for t in proj["tracks"]}
     ok = lambda good, text: out.append(("PASS" if good else "FAIL", text))
+    LENGTH, INSTRUMENTS = challenge["length"], challenge["instruments"]
+    CHOIR_RANGE = challenge["choir_range"]
 
     notes = [n for t in proj["tracks"] for n in t["notes"]]
     end = max((n["end"] for n in notes), default=0)
@@ -225,7 +244,7 @@ def check_rules(proj, template):
                 changed.append(name)
         ok(not changed, "Tracks, plugins and faders untouched" + (f" (changed: {', '.join(changed)})" if changed else ""))
 
-    choir = by.get("mysteria-voices", {}).get("notes", [])
+    choir = by.get(challenge["choir_track"], {}).get("notes", [])
     if choir:
         bad = [n for n in choir if not CHOIR_RANGE[0] <= n["pitch"] <= CHOIR_RANGE[1]]
         ok(not bad, f"Choir stays in MIDI {CHOIR_RANGE[0]}-{CHOIR_RANGE[1]} ({len(bad)} notes outside)")
@@ -297,10 +316,12 @@ def cmd_report(args):
                      f"| {_mmss(min(n['start'] for n in ps))} | {_mmss(max(n['end'] for n in ps))} "
                      f"| {min(n['pitch'] for n in ps)}-{max(n['pitch'] for n in ps)} "
                      f"| {min(vel)}-{max(vel)} | {len(set(vel))} |")
-        L += ["", "## Rule check", ""]
-        rules = check_rules(proj, tmpl)
-        L += [f"- {r}: {text}" for r, text in rules]
-        L.append(f"\n**{sum(r == 'PASS' for r, _ in rules)} of {len(rules)} rules passed.**")
+        challenge = args.challenge or default_challenge()
+        if challenge != "none":
+            L += ["", f"## Rule check ({challenge} challenge preset)", ""]
+            rules = check_rules(proj, tmpl, CHALLENGES[challenge])
+            L += [f"- {r}: {text}" for r, text in rules]
+            L.append(f"\n**{sum(r == 'PASS' for r, _ in rules)} of {len(rules)} rules passed.**")
 
     L += ["", "## Full timeline", ""]
     for c in calls:
@@ -328,6 +349,9 @@ def main():
     r.add_argument("--project")
     r.add_argument("--template")
     r.add_argument("--out")
+    r.add_argument("--challenge", choices=sorted(CHALLENGES) + ["none"], default=None,
+                   help="check the project against a challenge preset (default: "
+                        "thall under the metal style, else none)")
     r.set_defaults(fn=cmd_report)
     a = ap.parse_args()
     a.fn(a)

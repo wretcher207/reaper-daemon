@@ -18,6 +18,8 @@ The active style, first match wins:
 
 A user adds a style by dropping another <name>.json in styles/. Missing keys
 fall back to neutral.json, so a style file only says what it changes.
+`reaperd.py style [<name>]` shows or switches it (set_active below); the
+how-to is docs/styles.md.
 
 Top-level keys (each engine documents its own section):
 
@@ -32,6 +34,7 @@ Top-level keys (each engine documents its own section):
 
 import json
 import os
+import re
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STYLES_DIR = os.path.join(ROOT, "styles")
@@ -95,3 +98,48 @@ def section(key, name=None, bridge_root=ROOT):
     """One section of the active style ({} when absent)."""
     value = load(name, bridge_root).get(key)
     return value if isinstance(value, dict) else {}
+
+
+def config_path(bridge_root=ROOT):
+    return os.path.join(bridge_root, "bridge", "bridge_config.json")
+
+
+def set_active(name, bridge_root=ROOT, styles_dir=STYLES_DIR):
+    """Write "style": name into bridge/bridge_config.json. Every other key, its
+    order, the indent (or one-line form) and a BOM are kept. Refuses a name
+    with no styles/<name>.json and a config file that is not a JSON object,
+    rather than overwrite what the bridge reads."""
+    if name not in names(styles_dir):
+        raise StyleError(f"no style named {name!r} (have {', '.join(names(styles_dir))})")
+    load(name, bridge_root, styles_dir)  # it must parse before it goes live
+    path = config_path(bridge_root)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        text = None
+    bom, indent, newline = "", None, True
+    if text is None:
+        # The bridge's own first-run defaults, as setup/install.py writes them.
+        cfg = {"bridge_root": os.path.abspath(bridge_root),
+               "poll_interval_seconds": 0.25, "adaptive_poll": True}
+    else:
+        if text.startswith("﻿"):
+            bom, text = "﻿", text[1:]
+        try:
+            cfg = json.loads(text)
+        except ValueError as e:
+            raise StyleError(f"{path} is not valid JSON ({e}); fix it first") from None
+        if not isinstance(cfg, dict):
+            raise StyleError(f"{path} is not a JSON object; fix it first")
+        m = re.search(r'\n([ \t]+)"', text)
+        indent = m.group(1) if m else None
+        newline = text.endswith("\n")
+    cfg["style"] = name
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(bom + json.dumps(cfg, indent=indent, ensure_ascii=False)
+                + ("\n" if newline else ""))
+    os.replace(tmp, path)
+    return path

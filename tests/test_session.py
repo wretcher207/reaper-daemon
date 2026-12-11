@@ -48,3 +48,21 @@ def test_note_times_follow_tempo_changes(tmp_path):
     # pitch 20 is under Argent's lowest note, so it counts as a keyswitch
     assert [n["pitch"] for n in session.pitched("argent-l", notes)] == [40]
     assert "- Tempo: 60, 120 BPM (2 tempo-map points)" in session.song_facts(proj)
+
+
+def test_the_thall_rules_are_a_labelled_preset_chosen_by_style(monkeypatch):
+    assert session.CHALLENGES["thall"]["instruments"] == session.INSTRUMENTS
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")
+    assert session.default_challenge() == "thall"
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "neutral")
+    assert session.default_challenge() == "none"
+
+
+def test_check_rules_takes_a_challenge(tmp_path):
+    path = tmp_path / "song.rpp"
+    path.write_text(RPP)
+    proj = session.parse_project(str(path))
+    mine = {"length": (0, 60), "instruments": ["argent-l"],
+            "choir_track": "none", "choir_range": (0, 127)}
+    assert all(r == "PASS" for r, _ in session.check_rules(proj, None, mine))
+    assert any(r == "FAIL" for r, _ in session.check_rules(proj, None))

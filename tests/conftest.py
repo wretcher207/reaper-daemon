@@ -18,6 +18,13 @@ def _no_closed_reaper_shortcut(monkeypatch):
     monkeypatch.setattr(reaper_mcp, "_closed_reaper_reply", lambda: None)
 
 
+@pytest.fixture(autouse=True)
+def _no_style_from_the_shell(monkeypatch):
+    """A REAPER_DAEMON_STYLE set in the developer's shell must not pick the
+    style under test; tests that need one set it themselves."""
+    monkeypatch.delenv("REAPER_DAEMON_STYLE", raising=False)
+
+
 @pytest.fixture
 def root(tmp_path):
     """A temp bridge root with the working folders the bridge expects."""

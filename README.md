@@ -127,7 +127,10 @@ what the measurements do and do not prove.
 | Actions and scripts | search and run anything in REAPER's action list; run Lua by source or path, behind its own switch |
 
 The bridge knows nothing about any specific plugin or drum library. Agents
-discover what a project contains and act on it by name.
+discover what a project contains and act on it by name. Taste is a
+[style](docs/styles.md) you pick: the default `neutral` forces no workflow and
+assumes no tracks; `metal` is the original author's house rules and rig
+(`python3 reaperd.py style metal`).
 
 ## Three ways to talk to it
 
@@ -135,7 +138,7 @@ discover what a project contains and act on it by name.
 
 ```bash
 python3 reaperd.py send commands/examples/get_context.json --wait
-python3 reaperd.py shred --track argent-l --bars-file riff.txt --seed 101
+python3 reaperd.py shred --track argent-l --map argent_e --bars-file riff.txt --seed 101
 ```
 
 **MCP server.** `reaper_mcp.py` wraps the bridge as tools over stdio.
@@ -165,6 +168,7 @@ Claude Code session that always knows which track you have selected.
 | [Troubleshooting](docs/troubleshooting.md) | silent captures, stale heartbeats |
 | [Watchdog](docs/watchdog.md) | unattended runs: relaunch REAPER, dialogs, stale queue files |
 | [Song planner](docs/song-planner.md) | instrument library, song sheets, approved drafts |
+| [Styles](docs/styles.md) | presets for instructions, default tracks and maps, the composing workflow |
 | [Keyboard performance](docs/keyboard-performance.md) | MIDI input, controller tests, CC links, saving a playable setup |
 | Plugin maps | verified parameters for [Pro-Q 4](docs/proq4_parameter_map.md), [Pro-C 3](docs/proc3_parameter_map.md), [Odeholm Thall](docs/odeholm_thall_parameter_map.md) and [Archetype Misha Mansoor X](docs/misha_parameter_map.md) |
 | [Security](docs/security.md) | trust model and the optional token |

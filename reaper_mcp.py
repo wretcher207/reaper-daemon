@@ -59,16 +59,35 @@ def _server_version():
 
 
 SERVER_INFO = {"name": "reaper-daemon", "version": _server_version()}
-SERVER_INSTRUCTIONS = (
-    "HARD RULE: Composing is MANDATORY-workflow: any agent writing song parts through the daemon must follow skills/composing-workflow/SKILL.md and docs/composing-workflow.md, read composer.history.recent() (last ~10 songs only, never the full file) before planning and pick a clearly different key/tempo/feel/riff concept unless the user asks for similarity, and append one history entry after the song is verified. "
-    "Before composing or writing song parts with sampled instruments, read "
-    "skills/composing-workflow/SKILL.md and docs/composing-workflow.md in the "
-    "Reaper Daemon folder: measure each patch's sounding pitch, give every guitar/"
-    "bass note an articulation and a held length (short notes sound stabby), vary "
-    "cymbals per phrase, obey the drum velocity golden rule, and insert one section "
-    "at a time with a get_midi_notes read-back. Don't save the project or change "
-    "plugin settings without approval."
-)
+
+
+def _style():
+    """The active style (styles.py), read per call so `reaperd.py style <name>`
+    takes effect without restarting the server. None if it cannot be read."""
+    import styles
+    try:
+        return styles.load(bridge_root=BRIDGE_ROOT)
+    except (styles.StyleError, OSError, ValueError) as e:
+        _log(f"style unreadable: {e}")
+        return None
+
+
+def _style_info():
+    import styles
+    info = {"active": styles.active_name(BRIDGE_ROOT), "available": styles.names(),
+            "switch": "python reaperd.py style <name>"}
+    if _style() is None:
+        info["problem"] = (f"style {info['active']!r} cannot be read; defaults "
+                           "and instructions are off until it is fixed")
+    return info
+
+
+def _server_instructions():
+    """What initialize tells every client: the active style's instructions
+    ("" under neutral, the composing HARD RULE under metal)."""
+    return ((_style() or {}).get("instructions") or "").strip()
+
+
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 DEFAULT_PROTOCOL = "2025-06-18"
 
@@ -409,7 +428,7 @@ def tool_get_status(args):
         return _text(json.dumps(info, indent=1), is_error=True)
     alive = reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True)
     info = {"alive": bool(alive), "installed": True, "bridge_root": BRIDGE_ROOT,
-            "server_version": SERVER_INFO["version"]}
+            "server_version": SERVER_INFO["version"], "style": _style_info()}
     hb_path = os.path.join(BRIDGE_ROOT, "bridge", "heartbeat.json")
     try:
         with open(hb_path, "r", encoding="utf-8") as f:
@@ -955,6 +974,10 @@ def tool_insert_riff(args):
     # render plus the 20 s insert wait.
     if not reaperd.status_ok(bridge_root=BRIDGE_ROOT, quiet=True):
         return _reaper_down_result("insert_riff")
+    names, err = reaperd.style_defaults(BRIDGE_ROOT, "insert_riff", {
+        "map": args.get("map"), "bass_map": args.get("bass_map")}, required=("map",))
+    if err:
+        return _error_result("NO_DEFAULT", err + " Nothing was rendered or sent.")
 
     tmp_bars = None
     if bars_text is not None:
@@ -969,10 +992,10 @@ def tool_insert_riff(args):
     try:
         rc, msg = reaperd.render_shred(
             BRIDGE_ROOT, part=part, track=track,
-            seed=args.get("seed", 0x5152), map_name=args.get("map", "argent_e"),
+            seed=args.get("seed", 0x5152), map_name=names["map"],
             tempo=args.get("tempo"), riff=args.get("riff", "demo"),
             bars_file=bars_file, low_string=args.get("low_string"),
-            bass_map=args.get("bass_map"),
+            bass_map=names["bass_map"],
             position=_position_seconds(args), replace=bool(args.get("replace")),
             sender=_render_sender(bool(args.get("dry_run"))))
     finally:
@@ -1002,19 +1025,17 @@ def tool_cut_band(args):
         dsl = os.path.abspath(os.path.expanduser(dsl))
         if not os.path.isfile(dsl):
             return _error_result("DSL_NOT_FOUND", f"no DSL file at {dsl}")
+    names, err = reaperd.band_defaults(BRIDGE_ROOT, "cut_band", {
+        k: args.get(k) for k in ("guitar_l", "guitar_r", "bass", "drums", "map",
+                                 "drum_map", "bass_map")})
+    if err:
+        return _error_result("NO_DEFAULT", err + " Nothing was rendered or sent.")
     rc, results = reaperd.render_band(
-        BRIDGE_ROOT,
-        guitar_l=args.get("guitar_l", "argent-l"),
-        guitar_r=args.get("guitar_r", "argent-r"),
-        bass=args.get("bass", "nolly-bass-library"),
-        drums=args.get("drums", "rs-drums-monarch"),
-        riff=args.get("riff", "demo"), bars_file=bars_file, dsl=dsl,
-        map_name=args.get("map", "argent_e"),
-        drum_map=args.get("drum_map", "RS Monarch"), seeds=seeds,
-        low_string=args.get("low_string"), bass_map=args.get("bass_map"),
+        BRIDGE_ROOT, riff=args.get("riff", "demo"), bars_file=bars_file, dsl=dsl,
+        seeds=seeds, low_string=args.get("low_string"),
         position=_position_seconds(args, default=0.0), tempo=args.get("tempo"),
         replace=args.get("replace", True),
-        sender=_render_sender(bool(args.get("dry_run"))))
+        sender=_render_sender(bool(args.get("dry_run"))), **names)
     # Per-leg results, not one verdict: a jam where three tracks landed and one
     # failed has to say WHICH, or the user re-cuts all four to find out.
     legs = [{"ok": leg_rc == 0, "report": msg} for leg_rc, msg in results]
@@ -1549,8 +1570,7 @@ TOOLS = [
     {
         "name": "get_status",
         "description": ("Check the bridge is alive inside REAPER (heartbeat, open "
-                        "project, whether risk-level-3 commands like audio capture "
-                        "are enabled). Call this first."),
+                        "project, write gates, active style). Call this first."),
         "inputSchema": _schema({}),
         "handler": tool_get_status,
     },
@@ -2052,9 +2072,9 @@ TOOLS = [
             "riff": {"type": "string",
                      "description": "Built-in riff when neither bars source is given: 'demo' or 'probe'."},
             "map": {"type": "string",
-                    "description": "Guitar tuning map: argent_e (default) or argent_csharp. Keyswitches and pitch offsets come from composer.artic."},
+                    "description": "Guitar tuning map (argent_e, argent_csharp). Default: the active style's."},
             "bass_map": {"type": "string",
-                         "description": "Bass map when part is bass. Default is the guitar map's pair (nolly_e). umansky_b matches Argent's sounded pitch in the same octave."},
+                         "description": "Bass map for part=bass. Default: the guitar map's pair."},
             "seed": {"type": "integer",
                      "description": "RNG seed. Same riff + same seed = the same performance."},
             "low_string": {"type": "integer",
@@ -2063,7 +2083,7 @@ TOOLS = [
                          "description": "Seconds from project start. Default: the edit cursor."},
             "tempo": {"type": "integer", "description": "Project tempo override (BPM)."},
             "replace": {"type": "boolean",
-                        "description": "Clear the track from `position` first, so a re-cut does not stack takes. Needs a numeric position."},
+                        "description": "Clear the span being written first, so a re-cut does not stack takes. Needs a numeric position."},
         }, ["track"]),
         "handler": tool_insert_riff,
     },
@@ -2074,35 +2094,35 @@ TOOLS = [
                         "drums. The two guitars get different seeds "
                         "automatically, so the width is two performances rather "
                         "than a stereo copy. By default it REPLACES what is on "
-                        "those four tracks from `position` — pass replace=false "
+                        "those four tracks over the span it writes; pass replace=false "
                         "to append instead. Every leg is attempted even if an "
                         "earlier one fails, and the result reports each leg "
                         "separately, so a partial cut says which tracks landed. "
-                        "MUTATES the project (undo-block wrapped). Refuses in "
-                        "~0 s when the bridge heartbeat is dead."),
+                        "Track and map names left out come from the active "
+                        "style (get_status). MUTATES the project (undo-block "
+                        "wrapped). Refuses in ~0 s when the bridge heartbeat is dead."),
         "inputSchema": _schema({
             **DRY_RUN_PROP,
-            "guitar_l": {"type": "string", "description": "Left guitar track name. Default argent-l."},
-            "guitar_r": {"type": "string", "description": "Right guitar track name. Default argent-r."},
-            "bass": {"type": "string", "description": "Bass track name. Default nolly-bass-library."},
-            "drums": {"type": "string", "description": "Drum track name. Default rs-drums-monarch."},
+            "guitar_l": {"type": "string", "description": "Left guitar track name."},
+            "guitar_r": {"type": "string", "description": "Right guitar track name."},
+            "bass": {"type": "string", "description": "Bass track name."},
+            "drums": {"type": "string", "description": "Drum track name."},
             "bars_file": {"type": "string",
                           "description": "Absolute path to a riff text file for all three string parts."},
             "riff": {"type": "string",
                      "description": "Built-in riff when bars_file is absent: 'demo' or 'probe'."},
             "dsl_path": {"type": "string",
                          "description": "Absolute path to the drum DSL. Default: the bundled examples/jam-e.dsl."},
-            "map": {"type": "string", "description": "Guitar tuning map. Default argent_e."},
-            "bass_map": {"type": "string",
-                         "description": "Bass map. Default is the guitar map's pair (nolly_e). Pass umansky_b to lock the sounded octave."},
-            "drum_map": {"type": "string", "description": "Drum-kit map name. Default 'RS Monarch'."},
+            "map": {"type": "string", "description": "Guitar tuning map."},
+            "bass_map": {"type": "string", "description": "Bass map. Default: the guitar map's pair."},
+            "drum_map": {"type": "string", "description": "Drum-kit map. Without one: the DSL's @map."},
             "seeds": {"type": "array", "items": {"type": "integer"},
                       "description": "Seeds for [guitar_l, guitar_r, bass]. Default [101, 202, 303]."},
             "low_string": {"type": "integer", "description": "Override the map's low-string MIDI note."},
             "position": {"type": "number", "description": "Seconds from project start. Default 0 (bar 1)."},
             "tempo": {"type": "integer", "description": "Project tempo override (BPM)."},
             "replace": {"type": "boolean",
-                        "description": "Clear each track from `position` first. Default true."},
+                        "description": "Clear the span being written on each track first. Default true."},
         }),
         "handler": tool_cut_band,
     },
@@ -2672,13 +2692,14 @@ TOOLS.append({
     "name": "song_plan",
     "description": (
         "Song planner. A sheet JSON (see docs/song-planner.md and skills/song-planner) "
-        "holds title, tempo, key, parts (instrument-library names) and sections with bars, "
-        "energy, drum lanes, 16-cell riff bars and layer notes. check: every problem at once. "
+        "holds title, tempo, meter (N/D), key, parts (instrument-library names) and sections "
+        "with bars, energy, drum lanes, riff bars, chord-chart parts (keys, pad, strings...) "
+        "and layer notes. check: every problem at once. "
         "show: the readable sheet to put in front of the person. approve: ONLY after the "
         "person explicitly said yes to the whole sheet; any later edit cancels it. draft: "
         "refuses an unapproved sheet, then opens a NEW project tab and writes tempo, tracks, "
-        "saved sounds, a region per section, drums, both guitars, bass and layers, each step "
-        "reported separately. 4/4 and one tempo per song only. Never saves the project."),
+        "saved sounds, a region per section and every part, each step reported separately. "
+        "One tempo per song. Never saves the project."),
     "inputSchema": _schema({
         "action": {"type": "string", "enum": ["check", "show", "approve", "draft"]},
         "sheet": {"type": "string", "description": "path to the sheet JSON"},
@@ -2802,12 +2823,12 @@ def handle_message(msg):
             "protocolVersion": version,
             "capabilities": {"tools": {}},
             "serverInfo": SERVER_INFO,
-            "instructions": SERVER_INSTRUCTIONS,
         }
         # Blind tests (e.g. model composing challenges) must not hand the
         # model the composing guide, so the instructions can be switched off.
-        if os.environ.get("REAPER_MCP_NO_INSTRUCTIONS"):
-            del result["instructions"]
+        instructions = _server_instructions()
+        if instructions and not os.environ.get("REAPER_MCP_NO_INSTRUCTIONS"):
+            result["instructions"] = instructions
         return _rpc_result(mid, result)
     if method == "ping":
         return _rpc_result(mid, {})
