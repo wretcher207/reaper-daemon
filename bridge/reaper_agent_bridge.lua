@@ -5762,6 +5762,7 @@ if _G.REAPER_BRIDGE_SELFTEST then
     -- Exported 2026-10-20: the script sandbox's value copier and the action
     -- section parser, so their edge cases are provable offline.
     tempo_and_actions = fx_chain.tempo_and_actions,
+    load_config = load_config,
   }
 end
 
