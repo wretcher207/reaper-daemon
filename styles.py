@@ -67,7 +67,8 @@ def names(styles_dir=STYLES_DIR):
         return []
 
 
-def active_name(bridge_root=ROOT):
+def active_name(bridge_root=None):
+    bridge_root = bridge_root or ROOT   # read at call time, so tests can point it away
     env = os.environ.get("REAPER_DAEMON_STYLE")
     if env:
         return env.strip()
@@ -80,7 +81,7 @@ def active_name(bridge_root=ROOT):
     return DEFAULT
 
 
-def load(name=None, bridge_root=ROOT, styles_dir=STYLES_DIR):
+def load(name=None, bridge_root=None, styles_dir=STYLES_DIR):
     """The named (else active) style, merged over neutral.json."""
     name = name or active_name(bridge_root)
     if not name.replace("-", "").replace("_", "").isalnum():
@@ -94,7 +95,7 @@ def load(name=None, bridge_root=ROOT, styles_dir=STYLES_DIR):
     return _merge(base, _read(path))
 
 
-def section(key, name=None, bridge_root=ROOT):
+def section(key, name=None, bridge_root=None):
     """One section of the active style ({} when absent)."""
     value = load(name, bridge_root).get(key)
     return value if isinstance(value, dict) else {}

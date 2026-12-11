@@ -196,7 +196,8 @@ MONARCH_NAMES = {"24": "Kick", "28": "Snare Rimshot", "38": "Rack 1", "37": "Rac
                  "62": "Ride Bow Tip", "63": "Ride Bell Tip"}
 
 
-def test_a_known_kit_is_recognised_and_uses_its_velocity_rules():
+def test_a_known_kit_is_recognised_and_uses_its_velocity_rules(monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")  # the Monarch bands live in metal
     from drumgen.groovekit import VOICE_PROFILE
     data = take_data()
     for n in data["notes"]:
@@ -216,7 +217,8 @@ def test_an_unknown_kit_is_not_guessed():
     assert rc == 0 and not any("recognised" in l for l in lines)
 
 
-def test_humanize_recognises_a_known_kit_too():
+def test_humanize_recognises_a_known_kit_too(monkeypatch):
+    monkeypatch.setenv("REAPER_DAEMON_STYLE", "metal")  # the Monarch bands live in metal
     from drumgen.groovekit import VOICE_PROFILE
     data = take_data()
     for n in data["notes"]:
