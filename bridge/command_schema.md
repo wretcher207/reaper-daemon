@@ -618,7 +618,8 @@ require stopped transport. Dry runs skip execution.
 * Capture a strict master baseline first. Send `audition_change` with the
   additional strict master capture fields, a fresh destination, the updated
   revision and identical bounds. It writes, reads back, renders and restores
-  one parameter synchronously. The strict capture result includes
+  one parameter synchronously. A preview can replace Redo history. The bridge
+  verifies its rollback before offering Keep. The strict capture result includes
   `audition.value`, `audition.formatted` and the revision after restoration.
 * Only after producer approval, send `keep_audition` with the post-capture
   revision, the same target and values, and `expires` in Unix seconds.

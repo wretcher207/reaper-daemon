@@ -642,6 +642,7 @@ eq(ecs(false, 3), "full_mix", "item track renders the full mix")
   B.config.allow_audio_writes = true
   local journal=""
   local value, writes, undo = .5, 0, 0
+  local top, previous = "Prior edit", .5
   _G.reaper = {
     GetExtState=function() return journal end, SetExtState=function(_,_,s) journal=s end,
     DeleteExtState=function() journal="" end,
@@ -655,9 +656,18 @@ eq(ecs(false, 3), "full_mix", "item track renders the full mix")
     TrackFX_GetParamName=function() return true,"Gain" end, GetFXEnvelope=function() end,
     TrackFX_GetParamNormalized=function() return value end,
     TrackFX_SetParamNormalized=function(_,_,_,v) writes=writes+1 value=v return true end,
+    TrackFX_EndParamEdit=function() end,
+    genGuid=function() return "fixture" end,
+    Undo_OnStateChangeEx=function() previous=value end,
+    Undo_CanUndo2=function() return top end,
+    Undo_DoUndo2=function()
+      eq(top,"Preview audition: fixture","only undo the preview")
+      value,top,undo=previous,"Prior edit",undo-1
+      return 1
+    end,
     TrackFX_GetFormattedParamValue=function() return true,tostring(value) end,
     CountMediaItems=function() error("render failed") end,
-    Undo_BeginBlock=function() undo=undo+1 end, Undo_EndBlock=function() end,
+    Undo_BeginBlock=function() undo=undo+1 end, Undo_EndBlock=function(label) top=label end,
   }
   local p={expected_project="p",expected_revision=4, expected_session=B.loaded_at,
     target_track_name="master",listening=true,start_seconds=0,duration_seconds=1,
@@ -667,8 +677,15 @@ eq(ecs(false, 3), "full_mix", "item track renders the full mix")
   local success, err=pcall(B.handlers.audition_change,{payload=p})
   ok(not success and tostring(err):find("render failed"),tostring(err))
   eq(value,.5,"baseline after failure")
-  eq(writes,2,"one change and one restore")
-  eq(undo,0,"no preview undo")
+  eq(writes,1,"native undo restored the plugin without another write")
+  eq(undo,0,"no remaining preview undo")
+  eq(top,"Prior edit","prior entry preserved")
+  local finish=reaper.Undo_EndBlock
+  reaper.Undo_EndBlock=function() undo=undo-1 end
+  ok(not pcall(B.handlers.audition_change,{payload=p}),"render failure without undo entry")
+  eq(top,"Prior edit","never undo a different edit")
+  eq(value,.5,"manual restoration if undo unavailable")
+  reaper.Undo_EndBlock=finish
   eq(journal,"","rollback clears journal")
   journal=json.encode(p)
   value=.6
@@ -683,6 +700,7 @@ eq(ecs(false, 3), "full_mix", "item track renders the full mix")
   p.expected_revision=4
   B.handlers.keep_audition({payload=p})
   eq(value,.6,"verified Keep")
+  eq(top,"Keep audition: Bass / Gain","named Keep entry")
   eq(undo,1,"single undo")
   ok(not pcall(B.handlers.keep_audition,{payload=p}),"refuse duplicate Keep")
   value=.5

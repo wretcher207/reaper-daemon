@@ -1,5 +1,5 @@
 -- @description Reaper Daemon (REAPER agent file bridge)
--- @version 3.28.0
+-- @version 3.28.1
 -- @author Dead Pixel Design
 -- @provides
 --   json.lua
@@ -4707,6 +4707,8 @@ do
     local function write(v)
       assert(reaper.TrackFX_SetParamNormalized(tr,i,k,v) and same(read(),v),
              "Audition parameter readback failed")
+      -- Finish the gesture before sampling the revision or closing Keep's undo block.
+      reaper.TrackFX_EndParamEdit(tr,i,k)
     end
     return read,write,tr,i,k
   end
@@ -4739,9 +4741,16 @@ do
     assert(v>=0 and v<=1 and not same(p.before,v),"Choose a different value in 0 to 1")
     assert(gate.allows("allow_audio_writes") and p.listening==true
       and p.target_track_name=="master" and not p.target_track_guid,"Expected strict master capture")
+    local project=reaper.EnumProjects(-1,"")
+    local preview="Preview audition: "..reaper.genGuid()
+    -- Capture pending edits before opening a private, synchronous preview block.
+    reaper.Undo_OnStateChangeEx("Before audition",-1,-1)
+    assert(reaper.Undo_CanUndo2(project)~=preview,"Duplicate audition")
     local record=json.encode(p)
     reaper.SetExtState(section,key,record,false)
     assert(reaper.GetExtState(section,key)==record,"Could not journal audition")
+    -- Flush REAPER's automatic FX history before returning the restored revision.
+    reaper.Undo_BeginBlock()
     local success,result=pcall(function()
       -- Read any plugin rounding immediately, before the render can run.
       local accepted=reaper.TrackFX_SetParamNormalized(tr,i,k,v)
@@ -4758,8 +4767,15 @@ do
       data.audition={value=read(),formatted=label}
       return data
     end)
+    -- The plugin can report the original knob while its serialized state
+    -- still contains the rendered value. Roll back only our own top entry.
+    reaper.Undo_EndBlock(preview,2)
+    local rolled_back=project==reaper.EnumProjects(-1,"")
+      and reaper.Undo_CanUndo2(project)==preview and reaper.Undo_DoUndo2(project)>0
+    local verified=rolled_back and same(resolve(p)(),p.before)
     restore(p)
     if not success then error(result) end
+    assert(verified,"Could not confirm preview undo. Inspect the knob before continuing.")
     result.revision_after=reaper.GetProjectStateChangeCount(0)
     return result
   end

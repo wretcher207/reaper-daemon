@@ -33,10 +33,11 @@ If none matches uniquely, a verified value such as `normalized 0.625`
 can go in the last field. That number depends on the plugin.
 
 Expect two pauses while REAPER renders the same passage through the
-master, up to eight seconds each. The bridge checks the temporary value
-and restores the original before the review. REAPER can mark the project
-modified and add an FX entry to Undo History even with the knob back at
-its original setting. No project save occurs.
+master, up to eight seconds each. The bridge checks the temporary value,
+rolls back its own preview in REAPER's undo history and checks the
+original setting before review. This can replace your Redo history and
+leave the preview available under Redo. Finish any pending Redo first.
+The project can appear modified. The bridge never saves it.
 
 The panel turns down the louder recording and leaves peak headroom. Both
 the local pair and the copy for Astra must match within 0.1 LU. The panel
