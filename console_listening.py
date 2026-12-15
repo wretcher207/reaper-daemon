@@ -13,7 +13,8 @@ from listening_session import Session
 ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
 SONG = {'/flag', '/without', '/map', '/scout', '/songcheck'}
-COMMANDS = SONG | {'/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
+REFERENCE = {'/reference', '/refmap', '/refplay'}
+COMMANDS = REFERENCE | SONG | {'/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 
 
@@ -142,15 +143,21 @@ def read(clip):
 
 def match(a, b):
     """Match integrated loudness with attenuation only, then verify the written files."""
-    import numpy as np
-    import soundfile as sf
-    from tools.listening_test import loudness
     if any(a[k] != b[k] for k in ('spec', 'guid', 'scope')):
         raise ValueError('Mismatched A and B.')
     x, rate = read(a)
     y, rate_b = read(b)
     if rate != rate_b or x.shape != y.shape:
         raise ValueError('Different sample rates or lengths. Capture A and B again.')
+    return match_samples(x, y, rate)
+
+
+def match_samples(x, y, rate):
+    import numpy as np
+    import soundfile as sf
+    from tools.listening_test import loudness
+    if x.shape != y.shape or x.ndim != 2 or x.shape[1] != 2:
+        raise ValueError('Expected two equal-length stereo recordings.')
     levels = [loudness(t, rate) for t in (x, y)]
     target = min(min(levels), *(level-1-20*math.log10(np.abs(t).max())
                                 for level, t in zip(levels, (x, y))))
@@ -232,6 +239,9 @@ def handle(prompt, slots, say, cancel, send):
     if 'audition' in slots and cmd == '/a':
         raise ValueError('Keep or Revert the current audition first.')
     session = slots.setdefault('session', Session())
+    if cmd in REFERENCE:
+        from reference_mix import handle as reference
+        return reference(cmd, arg, focus, slots, say, cancel, send)
     if cmd in SONG:
         from song_scout import handle as song
         slots.pop('scout', None)

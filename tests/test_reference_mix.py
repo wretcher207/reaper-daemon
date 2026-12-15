@@ -1,0 +1,120 @@
+import hashlib
+import json
+import shutil
+import threading
+from unittest.mock import Mock
+
+import pytest
+
+import console_listening as listening
+import reference_mix as ref
+
+
+def test_commands():
+    assert {'/reference', '/refmap', '/refplay'} <= listening.COMMANDS
+
+
+@pytest.mark.parametrize('offset', ['-1','nan','inf','bad'])
+def test_invalid_offset(tmp_path, offset):
+    path = tmp_path/'space here.wav'
+    path.touch()
+    with pytest.raises(ValueError):
+        ref.parse(f'{path} | {offset}', False)
+    assert ref.parse(f'"{path}" | auto | bass', True) == (path,None,'bass')
+    with pytest.raises(ValueError):
+        ref.parse(f'{path} | 1', True)
+
+
+def test_replay_only_verified_files(tmp_path, monkeypatch):
+    path = tmp_path/'AB.wav'
+    path.write_bytes(b'a')
+    slots = dict(reference_pairs=[(path,hashlib.sha256(b'a').hexdigest())])
+    play = Mock()
+    monkeypatch.setattr(listening, 'play', play)
+    cancel = threading.Event()
+    listening.handle('/refplay 1',slots,print,cancel,None)
+    play.assert_called_once_with(path,cancel)
+    path.write_bytes(b'b')
+    for arg in ('0','1','2'):
+        with pytest.raises(ValueError):
+            listening.handle('/refplay '+arg,slots,print,cancel,None)
+
+
+def test_choose():
+    np = pytest.importorskip('numpy')
+    target = np.tile(np.array([1.,.01,.1,.05]),25)
+    power = np.r_[np.zeros(100),target,np.ones(100),target]
+    used = []
+    cancel = threading.Event()
+    assert ref.choose(power,target,used,cancel) == (100,False)
+    assert ref.choose(power,target,used,cancel) == (300,False)
+    assert ref.choose(target,target,[(0,100)],cancel) == (0,True)
+    cancel.set()
+    with pytest.raises(ValueError,match='cancelled'):
+        ref.choose(power,target,[],cancel)
+
+
+def test_silence_and_mono(tmp_path):
+    np = pytest.importorskip('numpy')
+    sf = pytest.importorskip('soundfile')
+    for channels in (1,2):
+        p = tmp_path/'empty.wav'
+        sf.write(p,np.zeros((44100,channels)),44100)
+        with sf.SoundFile(p) as f:
+            with pytest.raises(ValueError):
+                ref.validate(f,1,0)
+                ref.scan(f,threading.Event())
+            with pytest.raises(ValueError):
+                ref.validate(f,1,1)
+
+
+@pytest.mark.parametrize('cmd', ['/reference','/refmap'])
+def test_command_to_staged_pairs(tmp_path,monkeypatch,cmd):
+    np = pytest.importorskip('numpy')
+    sf = pytest.importorskip('soundfile')
+    pytest.importorskip('scipy')
+    if not shutil.which('ffmpeg'):
+        pytest.skip('Requires FFmpeg')
+    monkeypatch.setattr(listening,'ROOT',tmp_path)
+    def tone(rate):
+        t = np.arange(2*rate)/rate
+        return np.column_stack([np.sin(2*np.pi*hz*t) for hz in (90,1500)])
+    p = tmp_path/'mix.wav'
+    r = tmp_path/'private reference.wav'
+    sf.write(p,tone(48000)*.4,48000,subtype='PCM_24')
+    sf.write(r,np.vstack([np.zeros((44100,2)),tone(44100)*.1]),44100,subtype='PCM_24')
+    ctx = dict(project_name='studio',transport={},tracks=[],
+               time_selection=dict(start=0,end=2,active=True))
+    def send(command,payload):
+        assert command == 'get_context'
+        return dict(ok=True,data=ctx)
+    def capture(scoped,*args,**kwargs):
+        spec = listening.window(listening.context(scoped),None,False)
+        return dict(path=p,scope='master_output',note='master',spec=spec,
+                    sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+    monkeypatch.setattr(listening,'capture',capture)
+    monkeypatch.setattr(ref.song_scout,'begin',lambda *_:(ctx,dict(windows=[
+        dict(start=0,seconds=2),dict(start=3,seconds=2)])))
+    slots = dict(session=Mock())
+    start = 'auto' if cmd == '/refmap' else '1'
+    folder, prompt = listening.handle(f'{cmd} "{r}" | {start} | low end',
+                                       slots,print,threading.Event(),send)
+    assert 'low end' in prompt and str(r) not in prompt
+    rows = json.loads((folder/'reference.json').read_text())['pairs']
+    assert len(rows) == len(slots['reference_pairs']) == (2 if cmd=='/refmap' else 1)
+    for i,row in enumerate(rows):
+        assert row['reference_start'] == 1
+        assert row['original_lufs'][0]-row['original_lufs'][1] == pytest.approx(12.04,abs=.06)
+        assert abs(row['mix_minus_reference_db']['60-120']) <= .05
+        delivered = folder/str(i) if i else folder
+        levels = json.loads((delivered/'clip.json').read_text())['matched_lufs']
+        assert abs(levels[0]-levels[1]) <= .1
+        audio,rate = sf.read(delivered/'clip.wav')
+        assert len(audio)==4.5*rate and not audio[2*rate:-2*rate].any()
+
+
+def test_help_never_renders():
+    send = Mock()
+    for cmd in ('/reference','/refmap'):
+        assert listening.handle(cmd,{},print,threading.Event(),send) is None
+    send.assert_not_called()
