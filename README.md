@@ -148,6 +148,10 @@ Ask Claude Desktop to "measure the drums" and it does.
 [![Reaper Daemon MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/wretcher207/reaper-daemon/badges/card.svg)](https://glama.ai/mcp/servers/wretcher207/reaper-daemon)
 
 **Daemon Console.** Use Claude Code or the optional Codex listening panel.
+In the development checkout, [map a song](docs/CONSOLE.md#review-a-song) with
+`/map`. Select up to three tracks and ask `/scout Where does the bass lose definition?`
+to compare sections and investigate one of them with stems. Use `/without` for
+a muted comparison or `/songcheck` to check a gain change across the arrangement.
 For a [mix diagnosis](docs/CONSOLE.md#diagnose-a-mix), stop playback, select
 a passage and up to three tracks, then type `/diagnose` followed by a question.
 The panel captures the master and each stem before asking Astra to listen.

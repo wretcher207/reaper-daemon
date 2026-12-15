@@ -12,7 +12,8 @@ from listening_session import Session
 
 ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
-COMMANDS = {'/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
+SONG = {'/flag', '/without', '/map', '/scout', '/songcheck'}
+COMMANDS = SONG | {'/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 
 
@@ -231,6 +232,11 @@ def handle(prompt, slots, say, cancel, send):
     if 'audition' in slots and cmd == '/a':
         raise ValueError('Keep or Revert the current audition first.')
     session = slots.setdefault('session', Session())
+    if cmd in SONG:
+        from song_scout import handle as song
+        slots.pop('scout', None)
+        slots.pop('check', None)
+        return song(cmd, arg, focus, slots, say, cancel, send)
     refresh = arg == '--refresh' or arg.startswith('--refresh ')
     if refresh:
         arg = arg[len('--refresh'):].strip()

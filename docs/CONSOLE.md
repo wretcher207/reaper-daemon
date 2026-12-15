@@ -15,6 +15,39 @@ Codex CLI does not supply a dollar total, so the Claude dollar limits cannot
 cap Codex use. The model can inspect the project and hear a staged recording.
 Only explicit panel commands can request selection renders.
 
+### Review a song
+
+The combined 3.29 and 3.30 features need the development checkout, its
+matching bridge and a fresh Codex sidecar. Use the same audio dependencies
+and permissions as Audition below. Stop playback and clear solos. Each
+render can pause REAPER for up to eight seconds. Complete pending Redo
+before previewing EQ. The commands leave your time selection alone.
+
+| Type in the panel | What happens | Maximum renders |
+| --- | --- | --- |
+| `/map` | Lists sample starts, item starts, named cues and possible repeats. | 0 |
+| `/scout Where does the bass lose definition?` | Compares master passages. If you selected one to three tracks, Astra picks one passage for a second pass with those stems. | 6 |
+| `/without Bass - stem &#124; 3` | Compares window 3 with the same passage through the master while the named track is muted. | 2 |
+| `/songcheck Bass - stem &#124; Parallax X &#124; EQ 1500 Hz &#124; +3.0 dB` | Previews one gain setting in each window and restores it after each render. | 6 |
+| `/flag 3 &#124; Check bass attack` | Adds a REAPER marker at the start of window 3. One Undo removes it. | 0 |
+
+Count windows from 1 in map order. The first starts at the first eligible
+item. Later windows favor named cues and clusters of edits in separate
+parts of the timeline. A short song or a gap can yield fewer than three.
+Times are in seconds. A constant tempo map also gives the containing bar.
+Equal item lengths can suggest a repeat even when the notes differ.
+The survey hears at most 24 seconds. Check other passages with `/listen`.
+A silent capture stops the review. A project change invalidates cached audio.
+
+Only the producer can request a mute, gain preview or marker. The mute
+comparison plays the full mix first, then the version without the track.
+It refuses mute automation. Compression and other downstream effects may
+respond differently. The blind gain check shuffles each pair independently
+and matches within 0.1 LU. Astra gets the recordings without project tools
+or chat history. Index 0 in a blind report is the first window. A split
+decision is a reason to check a passage again. Use `/audition` on a time
+selection if you want the option to Keep. No song command saves the project.
+
 ### Audition one gain change
 
 Use the Codex panel with the full 3.28 checkout and bridge, audio writes

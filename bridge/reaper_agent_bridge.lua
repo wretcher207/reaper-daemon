@@ -3118,6 +3118,11 @@ end
 
 local function command_add_marker(command)
   local payload = command.payload or {}
+  if payload.expected_revision then
+    assert(payload.expected_session == LOADED_AT and reaper.GetPlayState() == 0
+      and payload.expected_project == tostring(reaper.EnumProjects(-1,""))
+      and payload.expected_revision == reaper.GetProjectStateChangeCount(0), "Stale review marker")
+  end
   local time = resolve_position(payload.position or payload)
   local color = payload.color ~= nil and resolve_color(payload.color) or 0
   local index = reaper.AddProjectMarker2(0, false, time, 0, payload.name or "", payload.want_index or -1, color)
@@ -4443,6 +4448,7 @@ local NO_UNDO_BLOCK = {
   audition_change = true,
   keep_audition = true,
   capture_track_audio = true,
+  capture_without = true,
   -- snapshot_track_state only reads project state; its write is a state file
   -- outside the project.
   snapshot_track_state = true,
@@ -4687,6 +4693,39 @@ handlers.new_project_tab = function(command)
 end
 for _, name in ipairs({"link_fx_midi_cc", "get_midi_inputs", "configure_midi_input", "insert_midi_events", "save_project_as", "get_fx_preset", "set_fx_preset"}) do handlers[name] = fx_chain.performance[name] end
 handlers.capture_track_audio = command_capture_track_audio
+-- A real mix-minus through the same downstream processing. Keep the mute and
+-- its rollback in one callback even if the requesting console disappears.
+handlers.capture_without = function(command)
+  local p = command.payload
+  if command.dry_run or p.dry_run then return {dry_run=true} end
+  assert(gate.allows("allow_audio_writes") and p.listening == true
+    and p.target_track_name == "master" and not p.target_track_guid
+    and p.expected_session == LOADED_AT and reaper.GetPlayState() == 0
+    and p.expected_project == tostring(reaper.EnumProjects(-1,""))
+    and p.expected_revision == reaper.GetProjectStateChangeCount(0), "Stale mix-minus request")
+  local tr, idx = find_track({target_track_guid=p.exclude_guid})
+  local function muted() return reaper.GetMediaTrackInfo_Value(tr,"B_MUTE") end
+  assert(idx > 0 and muted() == 0, "Choose an unmuted track")
+  for i=0,reaper.CountTrackEnvelopes(tr)-1 do
+    local read,chunk = reaper.GetEnvelopeStateChunk(reaper.GetTrackEnvelope(tr,i),"",false)
+    assert(read and not chunk:match("^%s*<MUTEENV"), "Cannot exclude a track with mute automation")
+  end
+  local ok, result = pcall(function()
+    reaper.SetMediaTrackInfo_Value(tr,"B_MUTE",1)
+    assert(muted() == 1,"Could not mute track")
+    p.expected_revision = reaper.GetProjectStateChangeCount(0)
+    local data = command_capture_track_audio(command)
+    assert(muted() == 1 and data.restored, "Mute changed during render")
+    return data
+  end)
+  reaper.SetMediaTrackInfo_Value(tr,"B_MUTE",0)
+  assert(muted() == 0, "RESTORE_FAILED: check track mute")
+  if not ok then error(result) end
+  result.excluded_guid = p.exclude_guid
+  result.revision_after = reaper.GetProjectStateChangeCount(0)
+  return result
+end
+
 -- No defer between write, render and rollback. A lost client cannot strand a
 -- preview. The recovery record only lives in this REAPER process.
 do

@@ -34,9 +34,10 @@ def excerpt(_args):
             raise ValueError('Clip changed or too large')
     except (OSError, ValueError, KeyError, TypeError):
         return m._text('No verified clip staged.', is_error=True)
+    if STAGED:
+        (directory / 'served').touch()
     if BLIND:
         meta = {'order': 'First, half a second of silence, second'}
-        (directory / 'served').touch()
     result = m._text(json.dumps({'selection' if STAGED else 'archived_excerpt': meta,
                                  'note': 'Rendered recording. Never claim live playback.'}))
     result['content'].append({'type': 'audio', 'mimeType': 'audio/wav',
@@ -50,7 +51,7 @@ def serve():
                for tool in m.TOOLS if not BLIND and tool['name'] in READS]
     m.TOOLS.append(dict(name='listen_excerpt', inputSchema=m._schema({
                         'source_index': {'type':'integer', 'minimum':0, 'maximum':3,
-                                         'description':'Diagnosis only. 0 master, 1 to 3 stems in report order.'}}),
+                                         'description':'Use the staged index in the request. Defaults to 0.'}}),
                         annotations={'readOnlyHint': True, 'openWorldHint': False},
                         description='On a listening request return a staged recording. During diagnosis use the requested source_index. '
                                     'No render. Report if audio is unavailable.', handler=excerpt))
@@ -82,7 +83,7 @@ def answer(text):
     emit(type='assistant', message={'role': 'assistant', 'content': [{'type': 'text', 'text': text}]})
 
 
-def turn(argv, prompt, history, cancel, slots=None, *, review=None):
+def turn(argv, prompt, history, cancel, slots=None, *, review=None, survey=None, required=None):
     start = time.monotonic()
     if slots is not None:
         from console_listening import COMMANDS, handle
@@ -94,12 +95,21 @@ def turn(argv, prompt, history, cancel, slots=None, *, review=None):
                 staged = handle(prompt, slots, answer, cancel, reaper_mcp._send)
                 if staged and not cancel.is_set():
                     folder, question = staged
+                    if slots.get('check', {}).get('folder') == folder:
+                        check = slots.pop('check')
+                        live = command(sys.argv[1], sys.argv[2], folder, blind=True)
+                        return turn(live, question, [], cancel, review={'audition': check})
+                    if slots.get('scout', {}).get('folder') == folder:
+                        state = slots.pop('scout')
+                        live = command(sys.argv[1], sys.argv[2], folder)
+                        return turn(live, question, [], cancel, survey=(slots, state, history))
                     if 'audition' in slots and slots['audition']['folder'] == folder:
                         live = command(sys.argv[1], sys.argv[2], folder, blind=True)
                         return turn(live, question, [], cancel, review=slots)
                     live = command(sys.argv[1], sys.argv[2], folder)
                     prefix = '' if (folder / '1').exists() else 'Call listen_excerpt now for the staged selection. '
-                    return turn(live, prefix + question, history, cancel)
+                    required = folder if prompt.split()[0].lower() in ('/scout', '/without') else None
+                    return turn(live, prefix + question, history, cancel, required=required)
                 failed = False
             except Exception as exc:
                 answer(f'Listening stopped. {exc}')
@@ -156,22 +166,44 @@ def turn(argv, prompt, history, cancel, slots=None, *, review=None):
                           [b.get('type') for b in blocks], file=sys.stderr, flush=True)
                 if event.get('type') == 'item.completed' and item.get('type') == 'agent_message':
                     parts.append(item['text'])
-                    if review is None:
+                    if review is None and survey is None and required is None:
                         answer(item['text'])
                 if event.get('type') == 'turn.completed':
                     completed = True
             failure = p.wait() != 0 or not completed or not parts
     except (OSError, ValueError, KeyError):
         failure = True
+    if survey is not None and not failure and not cancel.is_set():
+        import reaper_mcp
+        import song_scout
+        slots, state, history = survey
+        try:
+            song_scout.require_audio(state['folder'], len(state['rows']))
+            summary = parts[-1].strip()
+            answer(summary.rsplit('\nPICK ', 1)[0])
+            folder, question = song_scout.follow(reaper_mcp._send, slots, state, summary, answer, cancel)
+            live = command(sys.argv[1], sys.argv[2], folder)
+            return turn(live, question, history, cancel, required=folder)
+        except Exception as exc:
+            answer(f'Song follow-up stopped. {exc}')
+            failure = True
+    if required is not None and not failure and not cancel.is_set():
+        directories = [required] + [required / str(i) for i in range(1, 4) if (required / str(i)).is_dir()]
+        if all((d / 'served').exists() for d in directories):
+            answer(parts[-1])
+        else:
+            answer('Some recordings were never retrieved. Withholding the verdict.')
+            failure = True
     if review is not None:
         trial = review['audition']
-        if failure or cancel.is_set() or not (trial['folder'] / 'served').exists():
+        if failure or cancel.is_set() or not all((d / 'served').exists() for d in trial.get('folders', [trial['folder']])):
             review.pop('audition')
             failure = True
         else:
             answer(' '.join(parts))
             answer(trial['summary'])
-            emit(type='audition', token=trial['token'])
+            if trial.get('token'):
+                emit(type='audition', token=trial['token'])
     if cancel.is_set():
         reason = 'aborted_streaming'
     elif failure:

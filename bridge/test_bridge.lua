@@ -747,6 +747,18 @@ end)()
   refuse("REACHED_RENDER_SETUP")
   refuse("REACHED_RENDER_SETUP")
   eq(attempts,2,"no reconnect needed for loaded media or MIDI")
+  local mute = 0
+  reaper.GetTrackGUID = function(t) return t end
+  reaper.CountTracks = function() return 1 end
+  reaper.GetTrack = function() return "bass" end
+  reaper.CountTrackEnvelopes = function() return 0 end
+  reaper.GetMediaTrackInfo_Value = function() return mute end
+  reaper.SetMediaTrackInfo_Value = function(_,_,v) mute = v end
+  payload.exclude_guid = "bass"
+  payload.expected_session = B.loaded_at
+  local success, detail = pcall(B.handlers.capture_without, {payload=payload})
+  ok(not success and tostring(detail):find("REACHED_RENDER_SETUP",1,true), tostring(detail))
+  eq(mute,0,"mix-minus restores after render failure")
   payload.duration_seconds=9
   refuse("LISTEN_BLOCKED")
   _G.reaper, B.config.allow_audio_writes = api, old_gate

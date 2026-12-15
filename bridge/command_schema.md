@@ -1234,6 +1234,14 @@ to `reaper.*`).
 
 ## Bridge lifecycle
 
+### capture_without
+
+Internal to the console. Uses strict `capture_track_audio` master fields plus
+`exclude_guid` for one unmuted track and `expected_session` from the snapshot.
+Requires stopped transport, matching project and revision, audio writes and
+no mute envelope. Checks mute restoration in the same callback, including
+on failure. Returns `excluded_guid` and the final revision with the capture.
+
 ### reload_bridge
 No payload.
 ```json

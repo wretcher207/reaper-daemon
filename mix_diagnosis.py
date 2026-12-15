@@ -92,7 +92,7 @@ def targets(ctx, names):
 
 
 def diagnose(send, names=None, *, focus=None, seconds=8, refresh=False, say=print,
-             cancel=None, session=None):
+             cancel=None, session=None, anchored=False):
     import numpy
     import soundfile
     if type(seconds) not in (int,float) or not 1 <= seconds <= 8:
@@ -115,7 +115,7 @@ def diagnose(send, names=None, *, focus=None, seconds=8, refresh=False, say=prin
         if cancel.is_set():
             raise ValueError('Diagnosis cancelled.')
         clip = listening.capture(send, focus, target, None, say, cancel, session=session,
-                                 continuing=bool(captures), reuse=not refresh, seconds=seconds)
+                                 continuing=anchored or bool(captures), reuse=not refresh, seconds=seconds)
         stats, bands = analyze(clip)
         captures.append(clip)
         results.append(stats)
