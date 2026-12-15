@@ -6,18 +6,6 @@
       <metadata>
         <link rel="website" href="https://github.com/wretcher207/reaper-daemon">Reaper Daemon on GitHub</link>
       </metadata>
-      <version name="3.28.0" author="Dead Pixel Design" time="2026-12-15T05:13:45Z">
-        <changelog><![CDATA[Audition one FX setting in the full mix. The Codex console matches both recordings, asks Astra for a blind comparison and leaves Keep or Revert to you.]]></changelog>
-        <source main="main">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/bridge/reaper_agent_bridge.lua</source>
-        <source file="json.lua">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/bridge/json.lua</source>
-        <source file="automation.lua">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/bridge/automation.lua</source>
-        <source file="tempo_and_actions.lua">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/bridge/tempo_and_actions.lua</source>
-        <source file="../skills/arrangement-midi/SKILL.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/skills/arrangement-midi/SKILL.md</source>
-        <source file="../skills/arrangement-midi/references/midi-plan.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/skills/arrangement-midi/references/midi-plan.md</source>
-        <source file="../skills/arrangement-midi/scripts/midi_plan.py">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/skills/arrangement-midi/scripts/midi_plan.py</source>
-        <source file="../skills/drum-humanize/SKILL.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/skills/drum-humanize/SKILL.md</source>
-        <source file="../skills/drum-humanize/references/planning.md">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.28.0/skills/drum-humanize/references/planning.md</source>
-      </version>
       <version name="3.25.0" author="Dead Pixel Design" time="2026-12-11T21:27:27Z">
         <changelog><![CDATA[Adds styles. The house rules the daemon started with (the mandatory composing workflow, drum velocity bands, Argent, Nolly and RS Monarch as defaults) are now an opt-in style called metal, and everyone else gets neutral, with no forced workflow, no default tracks or instruments and natural velocity ranges. Also new are 39 stock drum grooves, a keys writer that turns a chord chart into parts, riffs in any key, mode or odd meter, and tighter limits on save_fx_chain and run_action. Installs that relied on the Argent and Monarch defaults for band, cut_band or insert_riff now get NO_DEFAULT until they name their tracks and maps or run reaperd.py style metal.]]></changelog>
         <source main="main">https://raw.githubusercontent.com/wretcher207/reaper-daemon/v3.25.0/bridge/reaper_agent_bridge.lua</source>
