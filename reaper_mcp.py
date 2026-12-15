@@ -2808,6 +2808,28 @@ TOOLS.append({
     "handler": tool_drum_workshop,
 })
 
+def tool_diagnose_mix(args):
+    try:
+        from mix_diagnosis import diagnose
+        report, _ = diagnose(_send, args.get("tracks"), seconds=args.get("seconds", 8),
+                             refresh=args.get("refresh", False), say=_log)
+        return _text(json.dumps({"ok": True, "data": report}, allow_nan=False))
+    except (ImportError, ValueError, OSError, RuntimeError) as error:
+        return _text(json.dumps({"ok": False, "error": str(error)}), is_error=True)
+
+
+TOOLS.append({
+    "name": "diagnose_mix",
+    "description": "With explicit render permission, measure the stopped time selection on the master and up to three selected or named tracks. Warn first. Each capture can freeze REAPER for up to eight seconds. Returns measurements, not a listening verdict. Shared bands do not establish masking. Requires NumPy, SoundFile and bridge 3.27.",
+    "inputSchema": _schema({
+        "tracks": {"type": "array", "maxItems": 3, "items": {"type": "string"},
+                   "description": "Exact names or GUIDs. Omit for selected tracks, [] for master only."},
+        "seconds": {"type": "number", "minimum": 1, "maximum": 8},
+        "refresh": {"type": "boolean", "description": "Force new renders even on an unchanged revision."},
+    }),
+    "handler": tool_diagnose_mix,
+})
+
 _TOOL_BY_NAME = {t["name"]: t for t in TOOLS}
 
 # Tools that never read or write the bridge folder, so they work before the

@@ -9,6 +9,7 @@ and Linux.
 | Command | What it does |
 | --- | --- |
 | `status` | liveness check. Run it first. |
+| `diagnose-mix [--track NAME_OR_GUID ...] [--seconds 8]` | Measure the master and up to three tracks over a stopped time selection. Repeat `--track` once per stem, omit it for selected tracks or use `--master-only`. Prints local JSON, with no model call. Requires NumPy and SoundFile. |
 | `recipe capture\|diff\|rebuild <file> [--dry-run]` | save, compare or rebuild a [mix recipe](mix-recipes.md) |
 | `send <cmd.json> --wait` | send a command file and print the reply |
 | `cmd <type> '<payload-json>'` | send a command by type and payload |

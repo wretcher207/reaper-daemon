@@ -421,6 +421,19 @@ project once by hand and it works from then on. (`get_context`'s `project_name`
 reads `Untitled` in the same situation.)
 
 ### capture_track_audio
+For the optional 3.27 listening path, pass `listening: true`,
+`expected_project` from `get_mix_snapshot.listening_project` and
+`expected_revision` from `project_state_change_count`. The project identifier
+is opaque and valid only for this session. Stop transport and use a unique
+WAV destination with an explicit duration of at most eight seconds.
+The bridge reconnects unavailable media before capture and refuses unresolved
+sources. For a non-master target it verifies exclusive solo of the track and
+its folder descendants, bypasses downstream FX and renders through the master.
+Track receives, folder routing and downstream fader positions can affect the
+signal. The response includes `listening_media`, `restored` and `revision_after`.
+The caller still needs to check file freshness, scope, duration and silence.
+The regular capture path and its preflight scope below remain unchanged.
+
 Gated — requires `allow_audio_writes: true` in `bridge_config.json` (or the
 `allow_risk_level_3` fallback). It does NOT need save or preference rights.
 ```json
@@ -589,6 +602,34 @@ correctly. State that no longer resolves is skipped and reported in
 restores. Restore never touches state the snapshot does not contain.
 `delete_after` removes the state file only when `fully_restored` is true.
 Returns `restored[]`, `unrestored[]`, `fully_restored`, `deleted`.
+
+### audition_change and keep_audition
+
+The panel owns the two captures and decision. Astra has no access to
+either command. Resolve the track and FX with `get_fx_parameters`. Optional
+`format_values` (up to 101 normalized numbers with `limit: 1`) returns
+`labels` on the matching parameter without moving it.
+
+Use the full `set_fx_param` target below, track scope only, with normalized
+`before` and `proposed_value`, `expected_session` from the mix snapshot's
+`listening_session`, `expected_project` and `expected_revision`. Both commands
+require stopped transport. Dry runs skip execution.
+
+* Capture a strict master baseline first. Send `audition_change` with the
+  additional strict master capture fields, a fresh destination, the updated
+  revision and identical bounds. It writes, reads back, renders and restores
+  one parameter synchronously. The strict capture result includes
+  `audition.value`, `audition.formatted` and the revision after restoration.
+* Only after producer approval, send `keep_audition` with the post-capture
+  revision, the same target and values, and `expires` in Unix seconds.
+  It returns the verified normalized `value`. Revert is entirely local.
+  The panel owns the pending proposal and expiry. Like other raw bridge
+  writes, a direct Keep command is privileged.
+* A nonpersistent REAPER ExtState record allows bridge restart recovery
+  within that REAPER process. Restoration refuses a different project,
+  changed identity or unexpected value. A full DAW crash loses the record.
+  Check the knob and render settings after a crash. Neither interrupted
+  command is automatically replayed from processing.
 
 ### preview_change
 ```json

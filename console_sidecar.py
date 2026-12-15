@@ -106,6 +106,8 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _STILL_ACTIVE = 259
 
 DEFAULT_CONFIG = {
+    "provider": "claude",
+    "codex_path": None,
     "claude_path": None,
     "python_path": None,
     "model": "opus",
@@ -1169,6 +1171,12 @@ class ConsoleSidecar:
         self.config.update(load_config(self.root))
         if config:
             self.config.update(config)
+        if self.config["provider"] == "codex":
+            from console_codex import MODEL
+            from console_listening import ACTIONS
+            self.config["model"] = MODEL
+            if not self.config.get("quick_actions"):
+                self.config["quick_actions"] = ACTIONS
 
         # Injectable so tests can drive the whole daemon at 10 ms instead of
         # 300 s. Every timing constant in the loop comes from here.
@@ -1237,6 +1245,7 @@ class ConsoleSidecar:
         # WITH the running prompt, not the live one: by the time a tool result
         # lands he may have clicked another track, and the change belongs to
         # what he was looking at when he asked.
+        self.audition_actions = []
         self.last_change = None
         self.turn_focus = None
         self._pending_changes = collections.OrderedDict()
@@ -1413,6 +1422,7 @@ class ConsoleSidecar:
                 "session_id": self.session_id,
                 "status": self.status,
                 "model": self.config.get("model"),
+                "provider": self.config["provider"],
                 "effort": self.config.get("effort"),
                 "turn_in_flight": self.turn_in_flight,
                 "turn_started_at": utc_iso(self.turn_started) if self.turn_started else None,
@@ -1436,7 +1446,7 @@ class ConsoleSidecar:
                 "project_name": self.project_name,
                 "last_error": self.last_error,
                 "stderr_tail": self.stderr_tail[-5:],
-                "quick_actions": self.config.get("quick_actions") or [],
+                "quick_actions": self.audition_actions or self.config.get("quick_actions") or [],
                 "last_change": self.last_change,
                 "started_at": utc_iso(self.started_at),
                 "updated_at": utc_iso(),
@@ -1457,6 +1467,15 @@ class ConsoleSidecar:
         if self.claude_argv:
             argv = list(self.claude_argv)
             session_id = resume_id or str(uuid.uuid4())
+        elif self.config["provider"] == "codex":
+            path = self.config.get("codex_path") or shutil.which("codex")
+            if not path or not os.path.isfile(path) or path.lower().endswith((".cmd", ".bat")):
+                return err("CODEX_NOT_FOUND", "Set codex_path to the Codex executable.")
+            session_id = str(uuid.uuid4())
+            python = self.config.get("python_path") or sys.executable
+            argv = [python, os.path.join(self.root, "console_codex.py"), path, python]
+        elif self.config["provider"] != "claude":
+            return err("INVALID_PROVIDER", "Choose claude or codex.")
         else:
             path, failure = resolve_claude_path(
                 self.config.get("claude_path") or shutil.which("claude"))
@@ -1575,7 +1594,16 @@ class ConsoleSidecar:
             return
 
         kind = obj.get("type")
+        if kind == "audition" and self.config["provider"] == "codex":
+            token = obj.get("token")
+            self.audition_actions = [
+                {"label": label, "prompt": "/" + label.lower() + " " + token}
+                for label in ("Hear", "Keep", "Revert")
+            ] if token else []
+            self.publish_state()
+            return
         if kind == "system" and obj.get("subtype") == "init":
+            self.audition_actions = []
             self._on_init(obj)
             return
         if kind == "control_request":
@@ -1589,6 +1617,8 @@ class ConsoleSidecar:
             obj, cap=self.config.get("event_line_cap"),
             prev_total_cost=self.prev_total_cost)
         for event in events:
+            if self.config["provider"] == "codex" and event["t"] == "turn_end":
+                event["cost_unknown"] = True
             if event["t"] == "tool":
                 self._on_tool_call(event)
             if event["t"] == "tool_result":

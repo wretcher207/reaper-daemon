@@ -325,6 +325,8 @@ end)()
 -- file must NOT re-run when it already executed (reply/archive exists) or when
 -- it is stale (its CLI reported TIMEOUT long ago); a fresh crash still re-runs.
 local rd = B.requeue_decision
+eq(rd('{"type":"keep_audition"}',false,false,1), "discard", "never replay Keep")
+eq(rd('{"type":"audition_change"}',false,false,1), "discard", "never replay preview")
 local pca = B.parse_created_at
 local tnow = os.time()
 local fresh_cmd = '{"id":"a","created_at":"'
@@ -633,6 +635,104 @@ eq(ecs(true, 5), "master_output", "master with items still master_output")
 eq(ecs(false, 0), "isolated_track", "item-less routing track isolates")
 eq(ecs(false, nil), "isolated_track", "nil item count treated as zero")
 eq(ecs(false, 3), "full_mix", "item track renders the full mix")
+
+-- Simulate a render exception after the temporary write.
+;(function()
+  local api, old_gate = reaper, B.config.allow_audio_writes
+  B.config.allow_audio_writes = true
+  local journal=""
+  local value, writes, undo = .5, 0, 0
+  _G.reaper = {
+    GetExtState=function() return journal end, SetExtState=function(_,_,s) journal=s end,
+    DeleteExtState=function() journal="" end,
+    EnumProjects=function() return "p" end, GetProjectStateChangeCount=function() return 4 end,
+    GetPlayState=function() return 0 end, GetMasterTrack=function() return "m" end,
+    GetTrackGUID=function(t) return t end, CountTracks=function() return 1 end,
+    GetTrack=function() return "t" end, GetTrackName=function() return true,"Bass" end,
+    TrackFX_GetCount=function() return 1 end, TrackFX_GetFXName=function() return true,"EQ" end,
+    TrackFX_GetFXGUID=function() return "f" end, TrackFX_GetEnabled=function() return true end,
+    TrackFX_GetOffline=function() return false end, TrackFX_GetNumParams=function() return 1 end,
+    TrackFX_GetParamName=function() return true,"Gain" end, GetFXEnvelope=function() end,
+    TrackFX_GetParamNormalized=function() return value end,
+    TrackFX_SetParamNormalized=function(_,_,_,v) writes=writes+1 value=v return true end,
+    TrackFX_GetFormattedParamValue=function() return true,tostring(value) end,
+    CountMediaItems=function() error("render failed") end,
+    Undo_BeginBlock=function() undo=undo+1 end, Undo_EndBlock=function() end,
+  }
+  local p={expected_project="p",expected_revision=4, expected_session=B.loaded_at,
+    target_track_name="master",listening=true,start_seconds=0,duration_seconds=1,
+    output_file="test.wav",before=.5,proposed_value=.6,
+    target={track_guid="t",track_name="Bass",fx_guid="f",fx_index=0,fx_scope="track",
+            fx_name="EQ",parameter_index=0,parameter_name="Gain"}}
+  local success, err=pcall(B.handlers.audition_change,{payload=p})
+  ok(not success and tostring(err):find("render failed"),tostring(err))
+  eq(value,.5,"baseline after failure")
+  eq(writes,2,"one change and one restore")
+  eq(undo,0,"no preview undo")
+  eq(journal,"","rollback clears journal")
+  journal=json.encode(p)
+  value=.6
+  B.recover_audition()
+  eq(value,.5,"recover after interruption")
+  eq(journal,"","recovery cleared")
+  p.expires=os.time()+60
+  value=.7
+  ok(not pcall(B.handlers.keep_audition,{payload=p}),"refuse intervening edit")
+  eq(value,.7,"preserve intervening edit")
+  value=.5
+  p.expected_revision=4
+  B.handlers.keep_audition({payload=p})
+  eq(value,.6,"verified Keep")
+  eq(undo,1,"single undo")
+  ok(not pcall(B.handlers.keep_audition,{payload=p}),"refuse duplicate Keep")
+  value=.5
+  p.expires=1
+  ok(not pcall(B.handlers.keep_audition,{payload=p}),"expired")
+  eq(undo,1,"no extra undo")
+  _G.reaper, B.config.allow_audio_writes = api, old_gate
+end)()
+
+-- Strict listening must reject a stale project and unresolved sources before
+-- adjusting any solo, FX or render preference. Exercise recovery in one tick.
+;(function()
+  local api, old_gate = reaper, B.config.allow_audio_writes
+  local revision, online, attempts = 1, false, 0
+  B.config.allow_audio_writes = true
+  _G.reaper = {
+    GetMasterTrack = function() return "m" end,
+    GetPlayState = function() return 0 end,
+    GetProjectStateChangeCount = function() return revision end,
+    EnumProjects = function() return "p" end,
+    CountMediaItems = function() return 2 end,
+    GetMediaItem = function(_,i) return i end,
+    GetActiveTake = function(i) return i end,
+    TakeIsMIDI = function(i) return i == 1 end,
+    GetMediaItemTake_Source = function() return "wave" end,
+    GetMediaSourceSampleRate = function() return online and 48000 or 0 end,
+    Main_OnCommand = function(id)
+      eq(id,40101,"only media recovery permitted before capture")
+      attempts = attempts+1
+      if attempts==2 then online = true end
+    end,
+    GetSetProjectInfo = function() error("REACHED_RENDER_SETUP") end,
+  }
+  local payload={target_track_name="master",start_seconds=0,duration_seconds=8,
+    output_file="listen.wav",listening=true,expected_revision=2,expected_project="p"}
+  local function refuse(code)
+    local success, detail = pcall(B.handlers.capture_track_audio, {payload=payload})
+    ok(not success and tostring(detail):find(code,1,true), "expected "..code.." got "..tostring(detail))
+  end
+  refuse("LISTEN_STALE")
+  eq(attempts,0,"stale identity causes no action")
+  revision=2
+  refuse("MEDIA_OFFLINE")
+  refuse("REACHED_RENDER_SETUP")
+  refuse("REACHED_RENDER_SETUP")
+  eq(attempts,2,"no reconnect needed for loaded media or MIDI")
+  payload.duration_seconds=9
+  refuse("LISTEN_BLOCKED")
+  _G.reaper, B.config.allow_audio_writes = api, old_gate
+end)()
 
 -- The three-way gate split (2026-09-02). Precedence is the contract: a
 -- specific key wins in BOTH directions, and an absent one falls back to
