@@ -1,0 +1,240 @@
+"""Local reference selection and level-matched review for the Codex panel."""
+import hashlib
+import json
+import math
+import shutil
+from pathlib import Path
+
+import console_listening as listening
+import mix_diagnosis as mix
+import song_scout
+
+
+def parse(arg, mapped):
+    fields = [s.strip() for s in arg.split('|', 2)]
+    if not fields[0]:
+        raise ValueError('Supply an audio file, optionally followed by | auto | question.')
+    path = Path(fields[0].strip('"')).expanduser()
+    if not path.is_file():
+        raise ValueError('Reference file not found.')
+    start = None
+    if len(fields) > 1 and fields[1].lower() not in ('', 'auto'):
+        if mapped:
+            raise ValueError('Use /reference for an exact reference start in seconds.')
+        start = float(fields[1])
+        if not math.isfinite(start) or start < 0:
+            raise ValueError('Choose a nonnegative reference start in seconds.')
+    return path, start, fields[2] if len(fields) == 3 else ''
+
+
+def envelope(samples, rate):
+    """20 ms stereo power frames, independent of channel phase."""
+    import numpy as np
+    n = rate // 50
+    frames = samples[:len(samples)//n*n].reshape(-1, n, 2)
+    if not np.isfinite(samples).all():
+        raise ValueError('Invalid audio samples.')
+    return np.mean(frames.astype(float)**2, axis=(1, 2))
+
+
+def signature(power):
+    """Match rests, attack activity and rhythmic repetition without matching tone."""
+    import numpy as np
+    level = 10*np.log10(np.maximum(power, 1e-12))
+    relative = level - np.percentile(level, 95)
+    attacks = np.clip(np.diff(np.maximum(-30, relative)), 0, 12)
+    centered = attacks - attacks.mean()
+    corr = np.correlate(centered, centered, mode='full')[len(centered)-1:]
+    corr /= max(corr[0], 1e-8)
+    return np.r_[np.mean(relative < -20)*3, np.mean(relative < -8)*2,
+                 np.mean(attacks > 3)*4, np.mean(attacks),
+                 [np.max(corr[i:i+4]) for i in range(3, 36, 4)]]
+
+
+def check_cancel(cancel):
+    if cancel.is_set():
+        raise ValueError('Reference review cancelled.')
+
+
+def scan(source, cancel):
+    import numpy as np
+    if source.frames > source.samplerate*1800:
+        raise ValueError('For references over 30 minutes use /reference with a timestamp.')
+    chunks = []
+    size = (source.samplerate // 50)*100
+    for block in source.blocks(blocksize=size, dtype='float32'):
+        check_cancel(cancel)
+        chunks.append(envelope(block, source.samplerate))
+    power = np.concatenate(chunks)
+    if power.max() < 1e-10:
+        raise ValueError('Silent reference.')
+    return power
+
+
+def choose(power, target, used, cancel):
+    import numpy as np
+    wanted = signature(target)
+    length = len(target)
+    last = len(power)-length
+    if last < 0:
+        raise ValueError('Reference is too short.')
+    floor = max(1e-10, np.percentile(power, 95)*.001)
+    candidates = []
+    for pos in sorted(set(range(0, last+1, 25)) | {last}):
+        check_cancel(cancel)
+        part = power[pos:pos+length]
+        if np.mean(part) <= floor:
+            continue
+        distance = float(np.linalg.norm(signature(part)-wanted))
+        overlap = any(pos < end and pos+length > start for start,end in used)
+        candidates.append((overlap, distance, pos))
+    if not candidates:
+        raise ValueError('No active reference passage found.')
+    overlap, distance, pos = min(candidates)
+    used.append((pos, pos+length))
+    return pos, overlap
+
+
+def extract(source, start, frames, rate):
+    import numpy as np
+    from scipy.signal import resample_poly
+    sr = source.samplerate
+    first = round(start*sr)
+    count = math.ceil(frames*sr/rate)
+    if first + count > source.frames:
+        raise ValueError('The reference ends before this passage finishes.')
+    source.seek(first)
+    data = source.read(count, always_2d=True)
+    if not np.isfinite(data).all() or np.max(np.abs(data)) < 1e-6:
+        raise ValueError('Silent or invalid reference passage.')
+    if sr != rate:
+        divisor = math.gcd(sr, rate)
+        data = resample_poly(data, rate//divisor, sr//divisor, axis=0)
+    return data[:frames]
+
+
+def stats(path, level):
+    clip = dict(path=path, spec=dict(name=path.stem), guid=None, scope='master_output',
+                note=None, cached=False, media={}, lufs=level,
+                sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    raw, _ = mix.analyze(clip)
+    return {k:raw[k] for k in ('lufs_i','crest_db','active_frame_spread_db',
+                               'side_minus_mid_db','mono_loss_db','band_rms_dbfs')}
+
+
+def compare(source, power, start, clips, question, say, cancel, *, archived=False):
+    rows, used, pairs = [], [], []
+    for index, clip in enumerate(clips):
+        check_cancel(cancel)
+        x, rate = listening.read(clip)
+        if clip['scope'] != 'master_output' or not 1 <= len(x)/rate <= 8.001:
+            raise ValueError('Expected a short master passage.')
+        offset, overlap = start, False
+        if offset is None:
+            target = envelope(x, rate)
+            sr = source.samplerate
+            needed = math.ceil(len(x)*sr/rate)
+            hop = sr//50
+            # Truncate eligible starts so a partial final frame cannot overrun.
+            limit = (source.frames-needed)//hop
+            if limit < 0:
+                raise ValueError('Reference is too short.')
+            pos, overlap = choose(power[:limit+len(target)], target, used, cancel)
+            offset = pos*hop/sr
+        y = extract(source, offset, len(x), rate)
+        pair = listening.match_samples(x, y, rate)
+        a, b = [stats(pair[0]/f'{name}.wav', level)
+                for name, level in zip('AB', pair[2])]
+        delta = {k:round(v-b['band_rms_dbfs'][k], 2) for k,v in a['band_rms_dbfs'].items()}
+        row = dict(index=index, mix_start=clip['spec']['start_seconds'],
+                   reference_start=round(offset, 4), overlaps_previous=overlap,
+                   original_lufs=pair[1], mix=a, reference=b, mix_minus_reference_db=delta)
+        rows.append(row)
+        child = listening.stage(clip, pair)
+        if index:
+            child.rename(folder / str(index))
+        else:
+            folder = child
+        pairs.append((pair[0]/'AB.wav', hashlib.sha256((pair[0]/'AB.wav').read_bytes()).hexdigest()))
+        say(f"Pair {index+1}. Mix {row['mix_start']:.2f}s, reference {offset:.2f}s. "
+            f"Matched within {abs(pair[2][0]-pair[2][1]):.2f} LU. "
+            f"Mix relative to reference at 60 to 120 Hz {delta['60-120']:+.1f} dB, "
+            f"1 to 2 kHz {delta['1000-2000']:+.1f} dB." +
+            (' Reference overlaps an earlier excerpt.' if overlap else ''))
+    check_cancel(cancel)
+    report = dict(archived=archived, automatic=start is None, pairs=rows)
+    (folder/'reference.json').write_text(json.dumps(report, allow_nan=False, indent=2), encoding='utf8')
+    question = ('Call listen_excerpt separately for every source_index from 0 through '
+                f'{len(rows)-1}. Each pair is the project master first, then 0.5s silence, '
+                'then an external reference. Report missing audio. Automatic matches estimate '
+                'rhythmic similarity only. Distinguish arrangement and performance from mix. '
+                'Compare what you hear with the matched band, crest and stereo measurements. '
+                'Cite passage times and distinguish recurring differences from local ones. '
+                'Suggest one reversible test and what to listen for, or advise no change. '
+                'Never translate a band difference directly to an EQ move. Verify existing '
+                'plugins and controls with read tools before naming a setting. No edits. '
+                'For archived recordings avoid claims about current settings. Data follows. ' +
+                json.dumps(dict(question=question, report=report), allow_nan=False))
+    return folder, question, pairs
+
+
+def validate(source, duration, start):
+    if source.channels != 2 or not 32000 <= source.samplerate <= 192000:
+        raise ValueError('Choose a stereo reference at 32 to 192 kHz.')
+    if (start or 0)+duration > source.frames/source.samplerate + 1e-8:
+        raise ValueError('Reference passage too short.')
+
+
+def handle(cmd, arg, focus, slots, say, cancel, send):
+    if cmd in ('/reference','/refmap') and not arg:
+        say('Use /reference "file.wav" | auto | question for the selection, or replace auto '
+            'with a start in seconds. /refmap "file.wav" compares up to three song windows. '
+            'Each render pauses REAPER for up to eight seconds. /refplay 1 replays the first pair.')
+        return
+    if cmd == '/refplay':
+        pairs = slots.get('reference_pairs', [])
+        if (arg or '1') not in [str(i+1) for i in range(len(pairs))]:
+            raise ValueError('Choose a pair from the last reference review, starting at 1.')
+        path, digest = pairs[int(arg or '1')-1]
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError('Reference pair changed.')
+        return listening.play(path, cancel)
+    import soundfile as sf
+    if 'audition' in slots:
+        raise ValueError('Keep or Revert the current audition first.')
+    mapped = cmd == '/refmap'
+    path, start, question = parse(arg, mapped)
+    session = slots['session']
+    if not shutil.which('ffmpeg'):
+        raise ValueError('Install FFmpeg before comparing references.')
+    import scipy.signal  # Check the resampler before requesting a render.
+    original = path.stat()
+    with sf.SoundFile(path) as source:
+        if mapped:
+            ctx, song = song_scout.begin(send, focus, session, say, cancel)
+            rows = song['windows']
+        else:
+            ctx = listening.context(send)
+            spec = listening.window(ctx, focus, False)
+            session.sync(send, ctx)
+            rows = [dict(start=spec['start_seconds'], seconds=spec['duration_seconds'])]
+        mix.targets(ctx, [])
+        validate(source, max(r['seconds'] for r in rows), start)
+        say('Checking the reference locally before capturing the mix.')
+        power = scan(source, cancel) if start is None else None
+        if start is not None:
+            extract(source, start, round(rows[0]['seconds']*source.samplerate), source.samplerate)
+        clips = []
+        for row in rows:
+            check_cancel(cancel)
+            clips.append(listening.capture(song_scout.at(send,row,ctx), None, False, None,
+                                           say, cancel, session=session, continuing=True, reuse=True))
+        session.sync(send, listening.context(send), continuing=True)
+        folder, prompt, pairs = compare(source, power, start, clips, question, say, cancel)
+        session.sync(send, listening.context(send), continuing=True)
+        current = path.stat()
+        if (original.st_size, original.st_mtime_ns, original.st_ino) != (
+                current.st_size, current.st_mtime_ns, current.st_ino):
+            raise ValueError('Reference file changed. Discarding this comparison.')
+        slots['reference_pairs'] = pairs
+        return folder, prompt

@@ -15,6 +15,48 @@ Codex CLI does not supply a dollar total, so the Claude dollar limits cannot
 cap Codex use. The model can inspect the project and hear a staged recording.
 Only explicit panel commands can request selection renders.
 
+### Compare a reference mix
+
+Use the 3.31 development checkout with the Codex sidecar and the audio
+dependencies listed under Audition below. Stop playback and clear solos.
+Enter `/reference` alone for help. Replace the example path with a local
+stereo file that SoundFile can read, such as WAV or FLAC at 32 to 192 kHz.
+
+```text
+/reference "C:/Music/Reference.wav" | auto | How clearly does the bass come through?
+/reference "C:/Music/Reference.wav" | 42.5 | Compare the guitar attack.
+/refmap "C:/Music/Reference.wav" | auto | Is the low end consistent across sections?
+/refplay 1
+```
+
+- `/reference` uses the first one to eight seconds of your time selection.
+  The second example starts the reference at 42.5 seconds.
+- `/refmap` uses up to three windows from `/map`. Each uncached master
+  render can pause REAPER for eight seconds. Both commands reuse verified
+  captures while the project revision and media still match.
+- `/refplay 1` plays the first full-rate matched pair locally with ffplay.
+  Use 2 or 3 for later pairs. The project plays first, then half a second
+  of silence, then the reference. Replay needs no render or model call.
+
+Auto scans up to a 30-minute file locally, comparing rests, attacks and
+rhythmic repetition at half-second intervals. It favors separate windows.
+Use an exact timestamp if a different riff or arrangement makes the match
+misleading. No time stretching, pitch shifting or processing of the original
+file takes place.
+
+The panel attenuates each pair to match integrated loudness within 0.1 LU,
+then verifies the copy sent to Astra. A positive band difference means more
+energy in your mix at the matched level. The report also covers crest factor,
+dynamic spread, stereo balance between mid and side, and mono fold-down.
+Differences can come from the performance and arrangement. Listen before
+choosing any EQ setting. The model can inspect existing controls and suggest
+a reversible test. Neither comparison applies an edit.
+
+Use music you can share. The panel sends the paired excerpts and measurements
+to Astra. The reference file stays local. Local panel history can contain the
+typed path. Matched recordings and `reference.json` stay in
+`console/listening/`. Restarting the adapter clears the replay slots.
+
 ### Review a song
 
 The combined 3.29 and 3.30 features need the development checkout, its
