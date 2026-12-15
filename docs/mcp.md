@@ -6,6 +6,17 @@ drive REAPER conversationally. No dependencies, no network listener. Tool
 calls become the same inbox and outbox files, with the same safety rules:
 undo blocks, `dry_run`, risk gating.
 
+### Mix diagnosis
+
+After explicit render approval, call `diagnose_mix` with
+`{"tracks":["Bass","Guitars"],"seconds":8}` on a stopped time selection.
+Omit tracks for the current selection or pass an empty list for master only.
+Each capture blocks REAPER. The result contains local measurements and a
+report path. No audio is sent to a model by this tool. Use the
+[Codex panel](CONSOLE.md#diagnose-a-mix) for a listening review.
+Add `"refresh":true` to bypass the process cache. Requires NumPy, SoundFile
+and a 3.27 bridge. Restart the MCP client after upgrading its tool catalog.
+
 ## Setup
 
 Claude Code:

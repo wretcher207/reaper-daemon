@@ -260,7 +260,7 @@ function M.apply_event(blocks, event, cap)
            text = string.format("turn %s  %s  %s",
              event.subtype or "done",
              M.duration(event.duration_ms),
-             M.money(event.turn_cost_usd)) })
+             event.cost_unknown and "cost unavailable" or M.money(event.turn_cost_usd)) })
 
   elseif kind == "error" then
     push({ role = "error",
@@ -869,12 +869,16 @@ local function draw_status()
   text_colored(bridge_color, "bridge " .. bridge)
   -- The edit counter is not decoration: the undo stack is shared with his own
   -- edits, so "one Ctrl+Z" is true per bridge command, not per session.
+  if state.provider == "codex" then
+    text_colored(COLOR.dim, "Codex  |  " .. (state.model or "?") .. "  |  Read only  |  Cost unavailable")
+  else
   text_colored(COLOR.dim, string.format("%s  |  %s session, %s today  |  %d agent edits%s",
     state.model or "?",
     M.money(state.session_cost_usd),
     M.money(state.daily_cost_usd),
     S.edits,
     (state.queue_depth or 0) > 0 and string.format("  |  %d queued", state.queue_depth) or ""))
+  end
 
   if state.turn_in_flight then
     if ImGui.Button(S.ctx, "Stop") then

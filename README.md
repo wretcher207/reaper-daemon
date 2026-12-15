@@ -147,8 +147,12 @@ Ask Claude Desktop to "measure the drums" and it does.
 
 [![Reaper Daemon MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/wretcher207/reaper-daemon/badges/card.svg)](https://glama.ai/mcp/servers/wretcher207/reaper-daemon)
 
-**Daemon Console.** A chat panel docked inside REAPER, backed by a headless
-Claude Code session that always knows which track you have selected.
+**Daemon Console.** Use Claude Code or the optional Codex listening panel.
+For a [mix diagnosis](docs/CONSOLE.md#diagnose-a-mix), stop playback, select
+a passage and up to three tracks, then type `/diagnose` followed by a question.
+The panel captures the master and each stem before asking Astra to listen.
+To [audition one gain change](docs/CONSOLE.md#audition-one-gain-change),
+use `/audition`. Hear plays the matched pair. You choose Keep or Revert.
 
 ## Docs
 

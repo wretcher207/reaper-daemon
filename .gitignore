@@ -16,6 +16,7 @@ bridge/heartbeat.json
 # Console runtime: full transcripts, raw stream, mic audio, panel/sidecar state.
 # Ignore everything by default so a new runtime subfolder can't leak; source opts in.
 console/*
+console_config.json
 !console/*.py
 !console/*.md
 

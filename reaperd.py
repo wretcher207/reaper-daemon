@@ -2586,6 +2586,14 @@ def build_parser():
     add_transcription_parser(sub)
     from drum_workshop import add_parser as add_workshop_parser
     add_workshop_parser(sub)
+    from mix_diagnosis import cli as diagnose_cli
+    s = sub.add_parser("diagnose-mix", help="Render and measure the selection on the master and up to three stems")
+    group = s.add_mutually_exclusive_group()
+    group.add_argument("--track", action="append", help="Exact name or GUID, repeat up to three times. Defaults to selected tracks.")
+    group.add_argument("--master-only", action="store_true")
+    s.add_argument("--seconds", type=float, default=8)
+    s.add_argument("--refresh", action="store_true")
+    s.set_defaults(func=diagnose_cli)
     return p
 
 

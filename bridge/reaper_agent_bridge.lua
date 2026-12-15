@@ -1,5 +1,5 @@
 -- @description Reaper Daemon (REAPER agent file bridge)
--- @version 3.25.0
+-- @version 3.28.0
 -- @author Dead Pixel Design
 -- @provides
 --   json.lua
@@ -1642,6 +1642,14 @@ local function command_get_fx_parameters(command)
     if (include_empty or not looks_empty) and (not filter or contains_ci(info.name, filter)) then
       matched_count = matched_count + 1
       if matched_count > offset and #params < limit then
+        if payload.format_values then
+          info.labels = {}
+          for n,v in ipairs(payload.format_values) do
+            assert(n<=101 and v>=0 and v<=1 and limit==1, "Invalid format probe")
+            local ok,label=reaper.TrackFX_FormatParamValueNormalized(track,api_index,param,v,"")
+            info.labels[n]=ok and label or ""
+          end
+        end
         params[#params + 1] = info
       end
     end
@@ -3569,6 +3577,25 @@ end
 -- this mutates (track selection, render settings) is restored afterwards, even
 -- when the render throws — hence no undo block (nothing left to Ctrl+Z).
 local function command_capture_track_audio(command)
+  -- The listening client checks this revision before each render. Do the media
+  -- check here, in the same REAPER tick, so losing foreground focus between two
+  -- client calls cannot silently drop audio items from an otherwise audible mix.
+  local function listening_media()
+    local audio, online, midi = 0, 0, 0
+    for i = 0, reaper.CountMediaItems(0) - 1 do
+      local take = reaper.GetActiveTake(reaper.GetMediaItem(0, i))
+      if take then
+        if reaper.TakeIsMIDI(take) then midi = midi + 1
+        else
+          audio = audio + 1
+          local src = reaper.GetMediaItemTake_Source(take)
+          if src and reaper.GetMediaSourceSampleRate(src) > 0 then online = online + 1 end
+        end
+      end
+    end
+    return {audio_sources=audio, online=online, midi=midi, still_offline=audio-online}
+  end
+
   if not gate.allows("allow_audio_writes") then
     error("CAPTURE_BLOCKED: capture_track_audio is gated; "
       .. gate.hint("allow_audio_writes"))
@@ -3605,6 +3632,27 @@ local function command_capture_track_audio(command)
   local end_time = start_time + duration
 
   local dir, pattern = split_render_target(output_file)
+  local strict = payload.listening == true
+  local media, extra = nil, {}
+  if strict then
+    if duration > 8 or start_time < 0 or reaper.GetPlayState() ~= 0 then
+      error("LISTEN_BLOCKED: stop transport and select at most eight seconds")
+    end
+    if payload.expected_revision ~= reaper.GetProjectStateChangeCount(0)
+       or payload.expected_project ~= tostring(reaper.EnumProjects(-1, "")) then
+      error("LISTEN_STALE: project changed before capture")
+    end
+    media = listening_media()
+    if media.still_offline > 0 then
+      reaper.Main_OnCommand(40101, 0)
+      media = listening_media()
+      media.reconnected = true
+    end
+    if media.still_offline > 0 then error("MEDIA_OFFLINE: media could not be loaded") end
+    for _, key in ipairs({"RENDER_NORMALIZE", "RENDER_TAILFLAG", "RENDER_CHANNELS"}) do
+      extra[key] = reaper.GetSetProjectInfo(0, key, 0, false)
+    end
+  end
 
   -- Capture everything we are about to mutate.
   local saved = {
@@ -3636,7 +3684,7 @@ local function command_capture_track_audio(command)
   -- mix. Tracks WITH media items already render as isolated pre-master stems
   -- (verified on track "L", 2026-07-03); soloing THEM makes the stems render
   -- output silence, so leave them on the plain stems path.
-  local isolate = track ~= master_track and reaper.CountTrackMediaItems(track) == 0
+  local isolate = track ~= master_track and (strict or reaper.CountTrackMediaItems(track) == 0)
   local track_count = reaper.CountTracks(0)
 
   -- A folder parent also has zero media items, so it lands on the isolation
@@ -3659,6 +3707,9 @@ local function command_capture_track_audio(command)
   end
 
   local provenance = capture_provenance(isolate, track == master_track, #subtree)
+  if strict and isolate and #subtree == 0 then
+    provenance.note = "Exclusive solo verified. Includes the target's own FX and any signal routed into it. Downstream FX bypassed."
+  end
   local saved_solo = {}
   -- Downstream FX would color an isolated capture: the master bus plus every
   -- ancestor folder bus the target feeds up through. Bypass their FX for the
@@ -3706,7 +3757,30 @@ local function command_capture_track_audio(command)
         for i = 0, sf.count - 1 do reaper.TrackFX_SetEnabled(sf.track, i, false) end
       end
     end
-    reaper.GetSetProjectInfo(0, "RENDER_SETTINGS", 2, true) -- selected-track render, custom bounds
+    if strict then
+      for key in pairs(extra) do
+        reaper.GetSetProjectInfo(0, key, key == "RENDER_CHANNELS" and 2 or 0, true)
+      end
+      if isolate then
+        local wanted = {[track]=true}
+        for _, child in ipairs(subtree) do wanted[child] = true end
+        for i = 0, track_count - 1 do
+          local t = reaper.GetTrack(0,i)
+          if reaper.GetMediaTrackInfo_Value(t,"I_SOLO") ~= (wanted[t] and 1 or 0)
+             or (not wanted[t] and reaper.GetMediaTrackInfo_Value(t,"B_SOLO_DEFEAT") ~= 0) then
+            error("ISOLATION_FAILED: solo state or solo defeat prevents isolation")
+          end
+        end
+        for _, sf in ipairs(saved_fx) do
+          for i=0,sf.count-1 do
+            if reaper.TrackFX_GetEnabled(sf.track,i) then error("ISOLATION_FAILED: downstream FX active") end
+          end
+        end
+      end
+    end
+    -- Strict mode uses the soloed signal at the master, with downstream
+    -- effects bypassed. Selected-stem rendering can yield no targets.
+    reaper.GetSetProjectInfo(0, "RENDER_SETTINGS", strict and 0 or 2, true)
     reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 0, true) -- custom time bounds
     reaper.GetSetProjectInfo(0, "RENDER_STARTPOS", start_time, true)
     reaper.GetSetProjectInfo(0, "RENDER_ENDPOS", end_time, true)
@@ -3719,6 +3793,17 @@ local function command_capture_track_audio(command)
     -- REAPER tells us exactly what it will write; trust that over our guess.
     local _, targets = reaper.GetSetProjectInfo_String(0, "RENDER_TARGETS", "", false)
     local target = targets and targets:match("^[^;]+") or output_file
+    if strict then
+      local _, file = reaper.GetSetProjectInfo_String(0,"RENDER_FILE","",false)
+      local _, name = reaper.GetSetProjectInfo_String(0,"RENDER_PATTERN","",false)
+      if file ~= dir or name ~= pattern or reaper.GetSetProjectInfo(0,"RENDER_SETTINGS",0,false) ~= 0
+         or (targets and targets ~= "" and targets ~= target and targets ~= target .. ";") or
+         target:gsub(string.char(92),"/") ~= output_file:gsub(string.char(92),"/") then
+        error("LISTEN_TARGET: expected " .. output_file .. ", got " .. tostring(targets))
+      end
+      local old = io.open(target,"rb")
+      if old then old:close() error("LISTEN_TARGET: file already exists") end
+    end
 
     -- Same blocking-render heartbeat/lock dance as command_render.
     atomic_write_json(paths.heartbeat, heartbeat_payload({ busy = "render" }))
@@ -3743,9 +3828,11 @@ local function command_capture_track_audio(command)
     local lufs_i = stats and tonumber(stats:match("LUFSI:([%-%d%.]+)")) or nil
 
     local _, track_name = reaper.GetTrackName(track, "")
+    if strict and listening_media().still_offline > 0 then error("MEDIA_OFFLINE: media lost during render") end
     return {
       track = { index = track_index, name = track_name, guid = reaper.GetTrackGUID(track) },
       file_path = target,
+      listening_media = media,
       file_size_bytes = size,
       duration_seconds = end_time - start_time,
       start_seconds = start_time,
@@ -3773,6 +3860,7 @@ local function command_capture_track_audio(command)
   reaper.GetSetProjectInfo_String(0, "RENDER_FILE", saved.file, true)
   reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", saved.pattern, true)
   reaper.GetSetProjectInfo_String(0, "RENDER_FORMAT", saved.format, true)
+  for key, value in pairs(extra) do reaper.GetSetProjectInfo(0,key,value,true) end
   local preferences_restored, restore_error = restore_render_autoclose(autoclose_token)
   if isolate then
     for i = 0, track_count - 1 do
@@ -3792,6 +3880,29 @@ local function command_capture_track_audio(command)
     reaper.SetTrackSelected(track, false)
   end
 
+  if strict then
+    local function check(value)
+      if not value then error("RESTORE_FAILED: verify solo, FX, selection and render settings") end
+    end
+    for i, solo in pairs(saved_solo) do
+      check(reaper.GetMediaTrackInfo_Value(reaper.GetTrack(0,i),"I_SOLO") == solo)
+    end
+    for _, sf in ipairs(saved_fx) do
+      for i=0,sf.count-1 do check(reaper.TrackFX_GetEnabled(sf.track,i)==sf.states[i]) end
+    end
+    check(reaper.CountSelectedTracks(0)==#saved_selection)
+    for i,t in ipairs(saved_selection) do check(reaper.GetSelectedTrack(0,i-1)==t) end
+    for key,value in pairs({SETTINGS=saved.settings,BOUNDSFLAG=saved.bounds,STARTPOS=saved.startpos,
+                            ENDPOS=saved.endpos,SRATE=saved.srate}) do extra["RENDER_"..key]=value end
+    for key,value in pairs(extra) do check(reaper.GetSetProjectInfo(0,key,0,false)==value) end
+    for key,value in pairs({FILE=saved.file,PATTERN=saved.pattern,FORMAT=saved.format}) do
+      check(select(2,reaper.GetSetProjectInfo_String(0,"RENDER_"..key,"",false))==value)
+    end
+    if ok then
+      result.restored = true
+      result.revision_after = reaper.GetProjectStateChangeCount(0)
+    end
+  end
   if not preferences_restored then error(restore_error) end
   if not ok then error(result) end
   return result
@@ -3970,6 +4081,8 @@ local function command_get_mix_snapshot(command)
     end
   end
   return { project_name = get_project_name(), transport = get_transport(),
+    listening_project = reaper.EnumProjects and tostring(reaper.EnumProjects(-1, "")) or nil,
+    listening_session = LOADED_AT,
     time_selection = get_time_selection(), tracks = rows,
     project_state_change_count = reaper.GetProjectStateChangeCount and reaper.GetProjectStateChangeCount(0) or nil,
     paging = { offset = offset, limit = limit, total = target and 1 or total,
@@ -4327,6 +4440,8 @@ local NO_UNDO_BLOCK = {
   get_track_routing = true,
   -- capture_track_audio restores everything it touches (selection, render
   -- settings), so there is no project state a user would want to Ctrl+Z.
+  audition_change = true,
+  keep_audition = true,
   capture_track_audio = true,
   -- snapshot_track_state only reads project state; its write is a state file
   -- outside the project.
@@ -4572,6 +4687,105 @@ handlers.new_project_tab = function(command)
 end
 for _, name in ipairs({"link_fx_midi_cc", "get_midi_inputs", "configure_midi_input", "insert_midi_events", "save_project_as", "get_fx_preset", "set_fx_preset"}) do handlers[name] = fx_chain.performance[name] end
 handlers.capture_track_audio = command_capture_track_audio
+-- No defer between write, render and rollback. A lost client cannot strand a
+-- preview. The recovery record only lives in this REAPER process.
+do
+  local section, key = "ReaperDaemon", "audition"
+  local function same(a,b)
+    return type(a)=="number" and type(b)=="number" and math.abs(a-b)<1e-6
+  end
+
+  local function resolve(p)
+    local t = p.target
+    assert(t.track_name and t.fx_scope=="track" and t.fx_name and t.fx_index
+      and t.parameter_name and math.tointeger(t.parameter_index), "Incomplete audition target")
+    local tr, fx = resolve_preview_target(t,"set_fx_param")
+    local i, k = fx.api_index, t.parameter_index
+    assert(fx.enabled and not reaper.TrackFX_GetOffline(tr,i)
+      and not reaper.GetFXEnvelope(tr,i,k,false), "FX bypassed, offline or automated")
+    local function read() return reaper.TrackFX_GetParamNormalized(tr,i,k) end
+    local function write(v)
+      assert(reaper.TrackFX_SetParamNormalized(tr,i,k,v) and same(read(),v),
+             "Audition parameter readback failed")
+    end
+    return read,write,tr,i,k
+  end
+
+  local function restore(p)
+    assert(p.expected_project==tostring(reaper.EnumProjects(-1,"")), "Audition project changed")
+    local read,write=resolve(p)
+    if not same(read(),p.before) then
+      assert(same(read(),p.proposed_value),"Audition value changed. Check the parameter manually.")
+      write(p.before)
+    end
+    reaper.DeleteExtState(section,key,false)
+  end
+
+  local function guard(p)
+    assert(not active_preview and reaper.GetExtState(section,key)=="", "Unresolved preview")
+    assert(p.expected_session==LOADED_AT and p.expected_project==tostring(reaper.EnumProjects(-1,""))
+      and p.expected_revision==reaper.GetProjectStateChangeCount(0) and reaper.GetPlayState()==0,
+      "Stale audition or transport running")
+    local read,write,tr,i,k=resolve(p)
+    assert(same(read(),p.before),"Audition baseline changed")
+    return read,write,tr,i,k
+  end
+
+  handlers.audition_change=function(command)
+    local p=command.payload
+    if command.dry_run or p.dry_run then return {dry_run=true} end
+    local read,write,tr,i,k=guard(p)
+    local v=p.proposed_value
+    assert(v>=0 and v<=1 and not same(p.before,v),"Choose a different value in 0 to 1")
+    assert(gate.allows("allow_audio_writes") and p.listening==true
+      and p.target_track_name=="master" and not p.target_track_guid,"Expected strict master capture")
+    local record=json.encode(p)
+    reaper.SetExtState(section,key,record,false)
+    assert(reaper.GetExtState(section,key)==record,"Could not journal audition")
+    local success,result=pcall(function()
+      -- Read any plugin rounding immediately, before the render can run.
+      local accepted=reaper.TrackFX_SetParamNormalized(tr,i,k,v)
+      local actual=read()
+      if not same(actual,v) then
+        write(p.before)
+        error("Plugin rounded the requested value. Choose a supported setting.")
+      end
+      assert(accepted,"Parameter write refused")
+      local _,label=reaper.TrackFX_GetFormattedParamValue(tr,i,k,"")
+      p.expected_revision=reaper.GetProjectStateChangeCount(0)
+      local data=command_capture_track_audio(command)
+      assert(same(read(),v),"Parameter changed during render")
+      data.audition={value=read(),formatted=label}
+      return data
+    end)
+    restore(p)
+    if not success then error(result) end
+    result.revision_after=reaper.GetProjectStateChangeCount(0)
+    return result
+  end
+
+  handlers.keep_audition=function(command)
+    local p=command.payload
+    if command.dry_run or p.dry_run then return {dry_run=true} end
+    local read,write=guard(p)
+    assert(p.proposed_value>=0 and p.proposed_value<=1 and os.time()<=p.expires,
+           "Invalid or expired audition")
+    reaper.Undo_BeginBlock()
+    local success,err=pcall(write,p.proposed_value)
+    reaper.Undo_EndBlock("Keep audition: "..p.target.track_name.." / "..p.target.parameter_name,-1)
+    if not success then error(err) end
+    return {value=read()}
+  end
+
+  fx_chain.recover_audition=function()
+    local leftover=reaper.GetExtState(section,key)
+    if leftover~="" then
+      local ok,err=pcall(function() restore(json.decode(leftover)) end)
+      if not ok then log_line("Audition recovery blocked: "..tostring(err)) end
+    end
+  end
+end
+
 handlers.get_track_routing = command_get_track_routing
 
 -- Panel support (Post Mortem Phase 3, P3-002)
@@ -5478,7 +5692,15 @@ local function process_file(filename)
   if not move_file(inbox_path, processing_path) then return end
 
   local command = nil
-  local text = read_file(processing_path)
+    local text = read_file(processing_path)
+    -- A Windows scanner may briefly hold the newly claimed file. Only
+    -- retry the read, before parsing or dispatching any command.
+    if not text or text == "" then
+      for _ = 1, 3 do
+        text = read_file(processing_path)
+        if text and text ~= "" then break end
+      end
+    end
   local ok, parsed = pcall(json.decode, text or "")
   if ok then command = parsed else
     command = { id = filename:gsub("%.json$", ""), type = "parse" }
@@ -5701,6 +5923,8 @@ end
 -- probably what takes REAPER down (a plugin load). Never a third attempt.
 local function requeue_decision(text, has_reply, has_archive, now_epoch, retried)
   if has_reply or has_archive then return "skip" end
+  if type(text)=="string" and (text:find('"type"%s*:%s*"keep_audition"')
+      or text:find('"type"%s*:%s*"audition_change"')) then return "discard" end
   local created = parse_created_at(text)
   if retried or (created and (now_epoch - created) > REQUEUE_MAX_AGE) then return "discard" end
   return "requeue"
@@ -5761,6 +5985,8 @@ if _G.REAPER_BRIDGE_SELFTEST then
     -- now the seam carried only pure helpers, so `get_items` and the rest of
     -- the diagnostic surface had NO lua coverage at all -- the offline probe
     -- work is what surfaced that gap.
+    recover_audition = fx_chain.recover_audition,
+    loaded_at = LOADED_AT,
     handlers = handlers,
     -- Exported 2026-10-20: the script sandbox's value copier and the action
     -- section parser, so their edge cases are provable offline.
@@ -5802,6 +6028,8 @@ for _, filename in ipairs(list_json_files(paths.processing)) do
     end
   end
 end
+
+fx_chain.recover_audition()
 
 -- Preview crash recovery (P2-002): a preview left behind by a crash, a killed
 -- bridge, or a REAPER restart restores its baseline before any new command

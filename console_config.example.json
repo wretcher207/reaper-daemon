@@ -1,4 +1,7 @@
 {
+  "provider": "claude",
+  "_provider": "codex enables read-only Astra. Requires ChatGPT login. Codex does not report dollar costs or enforce the Claude spending caps.",
+  "codex_path": null,
   "_comment": "Copy to console_config.json in the repo root and edit. Every key is optional; the sidecar falls back to the defaults baked into console_sidecar.py. console_config.json is NOT read from argv, so no secret ever lands in a process listing.",
 
   "_claude_path": "Absolute path to claude.exe. null = shutil.which('claude'). A .cmd/.bat shim is refused: killing a shim leaves node alive holding a paid session.",

@@ -1,5 +1,138 @@
 # Daemon Console
 
+## Optional Codex listening pilot
+
+Set `"provider": "codex"` in the local `console_config.json` and restart
+the sidecar. Use a ChatGPT login with GPT-6.3 Astra access. Set `codex_path`
+to the executable if REAPER cannot find it. Set `python_path` to a Python
+interpreter with standard input and output. Switch back with
+`"provider": "claude"`. The Claude setup and pricing rules below apply to
+the default provider.
+
+The Codex adapter starts a fresh CLI process for each model request. It keeps the last four
+exchanges in memory until restart. The panel still writes local transcripts.
+Codex CLI does not supply a dollar total, so the Claude dollar limits cannot
+cap Codex use. The model can inspect the project and hear a staged recording.
+Only explicit panel commands can request selection renders.
+
+### Audition one gain change
+
+Use the Codex panel with the full 3.28 checkout and bridge, audio writes
+enabled, NumPy, SciPy, SoundFile and FFmpeg. Stop REAPER, clear solos and
+select at least one second. Enter the track name, a unique part of the
+plugin name, the parameter name and its proposed reading. Press Ctrl+Enter.
+
+```text
+/audition Bass - stem | Parallax X | EQ 1500 Hz | +3.0 dB
+```
+
+This example uses an existing EQ band. It leaves the bandwidth alone.
+Use a gain control that reads in dB, with no automation envelope. The
+panel checks 81 evenly spaced positions against the plugin's display.
+If none matches uniquely, a verified value such as `normalized 0.625`
+can go in the last field. That number depends on the plugin.
+
+Expect two pauses while REAPER renders the same passage through the
+master, up to eight seconds each. The bridge checks the temporary value
+and restores the original before the review. REAPER can mark the project
+modified and add an FX entry to Undo History even with the knob back at
+its original setting. No project save occurs.
+
+The panel turns down the louder recording and leaves peak headroom. Both
+the local pair and the copy for Astra must match within 0.1 LU. The panel
+shuffles the order and sends one stereo recording with a half-second gap.
+Astra gets no chat history, project tools, proposed setting, filenames or
+measurements. It can choose either passage or neither. The panel reveals
+the order after the review. Separate renders can vary with sampled
+instruments, so a preference on one pass is worth checking by ear.
+
+| Button | What happens |
+| --- | --- |
+| Hear | Plays the matched pair in review order with ffplay on your default device. |
+| Keep | Checks the project, media, routing and knob again, then applies the change in one undo block. |
+| Revert | Discards the proposal. The original setting was already restored. |
+
+The typed commands are `/hear`, `/keep` and `/revert`. Keep expires after
+30 minutes. Restarting the adapter clears the decision. Local recordings
+remain under `console/listening/`. After a timeout, check the actual knob
+before trying anything else. Avoid using Undo to dismiss an audition.
+
+### Diagnose a mix
+
+Use the full Python checkout with the 3.27 bridge, audio writes enabled,
+NumPy, SciPy and SoundFile. Stop playback, drag a time selection and select
+zero to three tracks. No selected tracks means master only. Clear solos first.
+Type `/diagnose Can I hear the bass attacks under the guitars?` and press
+Ctrl+Enter. This authorizes up to four renders and sends those recordings and
+measurements to Codex. REAPER pauses for each render. A long selection uses
+the first eight seconds. Rendering and plugin setup may take longer.
+
+The panel compares identical time ranges. The master includes its effects.
+Stems include track effects and incoming signals, with downstream effects
+bypassed. Folder captures include their children. Soloing cannot separate
+instruments already printed together. The bridge brings offline project media
+online when needed, checks source availability again after rendering, and
+verifies restoration of render settings, solos, selection and FX bypass.
+The client compares routing and track snapshots. Media stays online subject
+to REAPER's background preference.
+
+Each source has integrated LUFS, sample peak, RMS, crest factor, short-window
+level spread, mono fold-down loss and band levels. Stem pairs rank the bands
+with the most shared energy. The reported difference is the median first
+minus second level in 100 ms frames where both bands are within 30 dB of
+their respective strongest band frame. Overlap alone cannot establish masking.
+Listen for the proposed problem and audition one change before deciding.
+
+`/listen` and `/diagnose` reuse up to 16 verified captures in the running
+adapter. A project edit, bridge reload, changed routing, changed audio file
+size or timestamp, different window or failed checksum forces fresh audio.
+Use `/diagnose --refresh` or `/listen --refresh` after an external instrument
+or plugin change REAPER might not report. Save A and Save B always render
+fresh takes. Files and JSON reports remain local under `console/listening/`.
+
+### Listen and compare
+
+Install NumPy, SciPy and SoundFile in the adapter's Python environment.
+Put FFmpeg and ffplay on PATH. Stop playback and drag a time selection of
+at least one second. The four default Codex buttons use the master output,
+including the current mix and solos. Capture blocks REAPER briefly. For
+long selections the panel takes the first eight seconds.
+
+| Button | Command | Result |
+| --- | --- | --- |
+| Listen | `/listen` | Render once and send the audio to Astra. Append a question to focus the review. |
+| Save A | `/a` | Capture a local baseline. Use `/a last` to reuse the previous Listen take. |
+| Save B | `/b` | After adjusting your mix, capture the same source and range. Match both copies by turning down the louder version and leaving peak headroom. |
+| Compare | `/compare` | Send A, half a second of silence and B to Astra. Append a question if desired. |
+
+Type `/play`, `/play a` or `/play b` to hear matched files on your default
+audio device without sending audio to a model. For a single selected track
+use `/listen track`, `/a track` and `/b track`. Unverified isolation, silence,
+changed targets and mismatched ranges stop the comparison. The local pair
+uses the capture rate. The model pair uses stereo PCM at up to 32 kHz.
+Both must measure within 0.1 LU. No fader, project save or FX edit is needed.
+
+Restarting the adapter clears the slots. Audio files remain under the
+ignored `console/listening/` folder until removed. Saving a new A clears B.
+Custom quick actions replace the default buttons. The typed commands still work.
+
+Outside a selection command, the archived listening tool reads
+`console/audition/clip.wav` and `clip.json`.
+The JSON contains the WAV's lowercase SHA-256 under `sha256`, plus project,
+scope, start_seconds and duration_seconds. The WAV must fit in 2,500,000 bytes.
+Asking to listen can send that recording to the model. Changing projects
+does not change the recording. Only claim a listening result when the client
+actually supplies audio. A file path, checksum or loudness number is insufficient.
+
+To prepare local blind trials from an approved stereo WAV, run
+`python tools/listening_test.py input.wav console/trial-01` with NumPy,
+SciPy, SoundFile and FFmpeg installed. Use a new output folder. The first
+four seconds play twice per trial with a half-second gap. Write down which
+half changed and how before opening `key.json`. There are two unchanged
+pairs and three effects in both orders. This checks detection on one passage.
+
+## Claude Code
+
 A chat box docked inside REAPER. You type, a headless Claude Code session
 answers through the same bridge every other surface uses, and the answer
 arrives without an alt-tab, without retyping what track is selected, and
