@@ -47,14 +47,17 @@ def resolve(send, arg):
     return dict(target=target, before=before, proposed_value=v), knob['formatted_value']
 
 
-def audition_change(arg, focus, say, cancel, send):
-    session = Session()
+def audition_change(arg, focus, say, cancel, send, *, session=None, expected=None):
+    anchored = session is not None
+    session = session or Session()
     ctx = listening.context(send)
     listening.window(ctx, focus, False)
     if any(t['soloed'] for t in ctx['tracks']):
         raise ValueError('Clear solos before auditioning the full mix.')
-    stamp, _ = session.sync(send, ctx)
+    stamp, _ = session.sync(send, ctx, continuing=anchored)
     change, original = resolve(send, arg)
+    if expected and any(change[k] != expected[k] for k in ('target', 'before', 'proposed_value')):
+        raise ValueError('The parameter or baseline changed between passages.')
     if any(t['guid'] == change['target']['track_guid'] and t['muted'] for t in ctx['tracks']):
         raise ValueError('The audition track is muted.')
     change.update(expected_session=stamp[0], expected_project=stamp[1])
@@ -70,6 +73,8 @@ def audition_change(arg, focus, say, cancel, send):
         return reply
 
     b = listening.capture(preview, focus, False, a, say, cancel, session=session, continuing=True)
+    if anchored:
+        session.clips.clear()  # Never reuse the temporary preview as a live master.
     if cancel.is_set() or not math.isclose(evidence['value'], change['proposed_value'], abs_tol=1e-6):
         raise ValueError('Cancelled or unexpected parameter readback.')
     stamp, _ = session.sync(send, listening.context(send), continuing=True)
@@ -85,7 +90,7 @@ def audition_change(arg, focus, say, cancel, send):
                f"Master matched within {abs(pair[2][0]-pair[2][1]):.2f} LU. "
                "Original restored. Hear plays both. Keep applies the edit. Revert discards it.")
     say('Original restored. Sending two matched master recordings for blind review.')
-    return dict(folder=folder, pair=pair, change=change, session=session, summary=summary,
+    return dict(folder=folder, pair=pair, edited=1 if first else 2, change=change, session=session, summary=summary,
                 token=secrets.token_hex(8))
 
 
