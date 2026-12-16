@@ -1,0 +1,92 @@
+# Astra implementation playbook
+
+Use this file to resume work. The [production spec](ASTRA-PRODUCTION.md) owns behavior and acceptance criteria. The queue records dependencies, not completion. Look for tracked code and tests, then the latest local HANDOFF.md section for live evidence. The roadmap baseline contains **no completed P packages**. Start at P00 unless newer evidence says otherwise.
+
+## Package queue
+
+| ID | Requires | Deliverable | Existing regression tests under tests/ |
+| --- | --- | --- | --- |
+| P00 | None | Verifiable pair records and offline replay | test_console_listening.py |
+| P01 | P00 | Validated listening turns and cancellation | test_console_codex.py, test_console_sidecar.py |
+| P02 | P01 | Blind evaluation harness and qualification report | test_console_codex.py, test_reference_mix.py |
+| P03 | P00, P01 | Timestamped master and instrument investigation | test_mix_diagnosis.py, test_song_scout.py |
+| P04 | P03 | Zero-write proposals for actual controls | test_console_audition.py, test_verifyloop.py |
+| P05 | P02 harness, P04 | One reversible trial with manual Keep | test_console_audition.py, test_console_codex.py |
+| P06 | P05 | Multi-window decision and replay | test_song_scout.py, test_console_audition.py |
+| P07 | P00, P01 | Timeline, riffs, groove and arrangement review | test_song_scout.py, test_songplan.py |
+| P08 | P00, musical scoring | Local reference index and search | test_reference_mix.py |
+| P09 | P00 for file checks, P01 for listener | QC report with playable evidence | test_mix_diagnosis.py, test_verifyloop.py |
+| P10 | P00 for feedback, P07 and P08 for catalog | Opt-in taste and catalog summaries | test_styles.py, test_drum_workshop.py |
+| P11 | P07 | Three validated creative directions | test_drum_workshop.py, test_songplan.py |
+| P12 | P02 harness, P11 | Audition, revise and select in isolation | test_songplan.py, test_drum_workshop.py |
+| P13 | P01, P03 | Independently reviewed evidence | test_console_codex.py, test_console_sidecar.py |
+| P14 | P02 qualification, P06, P09, recovery proof | Bounded automatic mixing | test_console_audition.py, test_song_scout.py, test_verifyloop.py |
+
+Preferred sequence is P00 through P06, then P07 through P13, then P14. P10 is optional for creativity. P08 needs the combined scoring code from `d9b480b` or its successor. Check symbols and tests after a squash merge. If absent, treat musical scoring integration as a separate prerequisite for P08. Avoid importing the entire roadmap branch into an unrelated change.
+
+## How to start each chat
+
+1. Read [AGENTS.md](../AGENTS.md), the latest handoff section, this queue, the shared design and the selected package only. For console work read the relevant portions of [CONSOLE.md](CONSOLE.md) and [console_contract.md](console_contract.md). For Lua payloads use [command_schema.md](../bridge/command_schema.md). Check the active branch, working state, latest commits and relevant tests. Preserve unrelated edits. Never use a handoff as evidence that a live bridge, session or model is available today.
+2. Pick the first unfinished dependency or requested independent package. Separate offline implementation, real model validation, live REAPER proof and release status. Missing model access should not block offline implementation. Keep failed or untested capabilities disabled. A previous render, model call or listening approval does not authorize a new one.
+3. Write down the user-visible outcome, exact files in scope, forbidden effects and a test that would fail today. Work in small vertical slices. If the package needs several chats, stop at a verified usable checkpoint and name the next failing case. Use a `codex/` branch when creating a branch. Avoid bundling unrelated packages or release changes.
+4. Add deterministic regression tests first, then implement and connect the narrowest caller. Reuse the existing command handlers and typed bridge sender. Never bypass the bridge protocol or create an alternate rendering or mutation path. Verify failure behavior as thoroughly as the successful case.
+5. Run focused tests, the applicable gates below and a clean diff check. Update user help for commands that actually work. Record exact test counts, skips, live limitations and next action. A code commit, a running adapter, a merged branch and a public release are four different states.
+
+## First implementation chat in detail
+
+P00 is a local Python change with no new panel command, model request, REAPER call, private audio requirement or package dependency.
+
+1. Inspect `console_listening.read/match_samples/stage`, `console_codex.excerpt`, `listening_session.Session` and the existing pair tests. Use generated two-channel signals, e.g. four seconds at 48 kHz with different onsets, a known gain difference and two distinct project origins. Give each test a temporary ROOT.
+2. Add a failing round trip in `tests/test_production_evidence.py`. Use the real existing matching and staging code when dependencies are present. The full-rate pair should contain 408,000 frames including the gap. At 32 kHz the presentation should contain 272,000 frames. Its second half starts at 4.5 seconds. A point at 5.25 seconds maps to 0.75 seconds into source two. No timestamp inside the gap maps to either source.
+3. Implement `production_evidence.record_pair` taking the private run directory, ordered source descriptors, existing pair result and staged folder. Store relative artifact identifiers under approved roots. Do not include the variant key in staged metadata. Require new IDs and atomic writes. `load_verified` rejects changed content and incompatible schemas. `map_time` uses integer frame boundaries. Return the actual original source ID after permutation.
+4. Cover 44.1 kHz, 48 kHz, identical pairs, reordered halves, nonzero reference starts, absent files, hash mismatch, silent controls and a malicious relative path. Keep parser and time tests independent of the optional DSP stack. Assert loading performs no subprocess or bridge work. Test with a copy of the manifest that lacks any private mapping to prove the blind presentation remains usable.
+5. Demonstrate offline report and playback-file resolution in a test. Integrate only behind an explicit offline call in P00. Connect production traffic in P01 after privacy and compatibility checks. Leave private audio untracked.
+
+## Integration checklist
+
+- **Commands**. Register only completed commands in `console_listening.COMMANDS` and route through `handle`. Help without arguments must return before capture or external turns. Explicitly separate a help request from an executable no-argument action. Preserve active audition tokens and reject overlapping operations. P01 must cover the adapter's review, survey and required-folder branches. Do not expose new write tools through `console_codex.READS`.
+- **Panel**. Start with slash commands and the existing replay strip. If events or controls change, coordinate `console_codex.emit`, `console_sidecar.py`, `bridge/reaper_daemon_console.lua` and both Python and Lua tests. Verify interrupt acknowledgment, provider differences, expired buttons, narrow layouts and restart behavior. Keep model output out of the command parser.
+- **Reusable operations**. Only add CLI or MCP entry points where there is a real non-panel use case. Follow `reaperd.py` diagnose-mix and `reaper_mcp.py` diagnose_mix for shared analysis. Use consistent inputs, scope, dry-run, errors and results. Keep audio dependencies lazy. If distribution changes, inspect packaging scripts, installer, manifest and a clean installed copy. The checkout-only console is a separate deliverable.
+- **Bridge**. Prefer current handlers. For any new command specify payload, response, gates, identity and revision checks, failure states and Undo ownership in the schema. Add a fake-REAPER test, test both success and exceptions, and require a disposable live gate. Confirm bridge reload separately from adapter restart.
+- **Evidence**. Keep local reports under ignored directories. Never commit audio, absolute user paths, project GUIDs, transcripts, preference stores or blind answer keys. Use generated fixtures for CI. Record model name, prompt revision and audio preparation version for reproducible comparisons.
+
+## Verification gates
+
+The implementing agent runs these checks from the repo root. Adapt focused filenames to the selected package. Read [develop.md](develop.md) and [.github/workflows/test.yml](../.github/workflows/test.yml) for changes.
+
+```text
+python -m pytest tests/test_production_evidence.py tests/test_console_listening.py -q -rs
+python -m pytest tests skills/drum-apparatus/tests skills/composing-workflow/tests skills/guitar-apparatus/tests skills/keys-apparatus/tests -q -rs
+python skills/arrangement-midi/scripts/test_midi_plan.py
+python -m py_compile reaperd.py reaper_mcp.py setup/install.py
+lua bridge/test_bridge.lua
+lua bridge/test_json.lua
+lua bridge/test_console.lua
+git diff --check
+```
+
+The first line applies once P00 exists. Include the changed Python modules in the compile check. Lua 5.4 is required for Lua checks. Standard CI installs pytest alone for the Python tests at this baseline. Verify optional audio tests actually ran under NumPy, SciPy, SoundFile and FFmpeg. Add a dedicated audio test job as part of P02 if the existing workflow still skips that coverage.
+
+| Gate | Evidence needed |
+| --- | --- |
+| Offline | Fresh temp roots, fake sender call log with explicit forbidden calls, fake CLI stream, stable JSON round trip, deterministic controls, stale state and cancel coverage |
+| Real audio | Audible inspection of actual staged output, hash, channels, rate, gap, timestamps, original levels and matched difference within 0.1 LU on disk and as delivered |
+| Astra | Authorized scope, turn counts, successful retrieval per index, valid schema, observations compared against the clip, failures and abstentions reported. A mock pass never qualifies automatic mode. |
+| Live REAPER | Authorized disposable project, liveness and stopped transport, bridge and adapter build, scope, pre/post project, routing, cursor, selection, media, parameter and undo evidence. Test wrong tab and stale controls. No originals saved. |
+| Release | Applicable regression suite, CI, documented dependencies, clean installation smoke test if shipped, working help and verified version on each requested distribution channel |
+
+If any write is uncertain, stop further writes, inspect current state read-only and record the exact recovery requirement. Never replay an interrupted command to find out what happened. Retain failing evidence privately. On a failed optional feature, disable its entry point and preserve working manual commands.
+
+## End-of-chat record
+
+Add a dated top section to local HANDOFF.md. Record the following in plain language.
+
+- Package ID, completed slice, branch, commit and any remaining uncommitted files.
+- User-visible result, supported command or callable and behavior that remains disabled.
+- Focused and full tests with counts and reasons for skips. Identify mock, file, actual model and live checks separately.
+- Private evidence location, remaining uncertainties, project state, any pending Undo or recovery and any required approvals.
+- Next package or slice, first file and specific acceptance case to tackle. Update tracked docs when a proposed behavior becomes real.
+
+## Prompt for a future chat
+
+> Continue the REAPER Daemon Astra roadmap. Read AGENTS.md, the latest HANDOFF.md section, docs/ASTRA-IMPLEMENTATION.md and the relevant section of docs/ASTRA-PRODUCTION.md. Check the current code and implement the next unfinished package whose dependencies are met. Start with P00 if nothing has landed. Run its verification gates, preserve working behavior, update the handoff and report what was actually tested. Continue offline work wherever possible. Ask before any live renders, external model trials or lasting project changes outside my current request.
