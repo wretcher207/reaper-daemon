@@ -41,6 +41,7 @@ def test_replay_only_verified_files(tmp_path, monkeypatch):
 
 
 def test_choose():
+    pytest.importorskip('scipy')
     np = pytest.importorskip('numpy')
     target = np.tile(np.array([1.,.01,.1,.05]),25)
     power = np.r_[np.zeros(100),target,np.ones(100),target]
@@ -100,7 +101,11 @@ def test_command_to_staged_pairs(tmp_path,monkeypatch,cmd):
     folder, prompt = listening.handle(f'{cmd} "{r}" | {start} | low end',
                                        slots,print,threading.Event(),send)
     assert 'low end' in prompt and str(r) not in prompt
-    rows = json.loads((folder/'reference.json').read_text())['pairs']
+    report = json.loads((folder/'reference.json').read_text())
+    rows = report['pairs']
+    assert report['comparable_indices'] == []
+    assert 'weak pairs only' in prompt
+    assert all(r['similarity']['score'] <= 54 for r in rows)
     assert len(rows) == len(slots['reference_pairs']) == (2 if cmd=='/refmap' else 1)
     for i,row in enumerate(rows):
         assert row['reference_start'] == 1
@@ -118,3 +123,34 @@ def test_help_never_renders():
     for cmd in ('/reference','/refmap'):
         assert listening.handle(cmd,{},print,threading.Event(),send) is None
     send.assert_not_called()
+
+
+def test_confidence_limits_and_reasons():
+    base = dict(seconds=8, accents=3, bursts=0, spread=6, rests=0, pulse=[.2,.4,.3])
+    assert ref.confidence(base,base)['score'] == 100
+    for profile, reason in [(dict(base,seconds=2),'less than three seconds'),
+                            (dict(base,accents=.2),'too few distinct accents')]:
+        weak = ref.confidence(profile,profile)
+        assert weak['tier'] == 'weak' and weak['limitation'] == reason
+    faster = dict(base,accents=6,bursts=3)
+    assert ref.confidence(base,faster)['tier'] == 'usable'
+    assert ref.confidence(base,faster)['limitation'] == 'rapid bursts'
+    gated = dict(faster, spread=19, rests=.12)
+    assert ref.confidence(base,gated)['tier'] == 'weak'
+    assert ref.confidence(base,gated) == ref.confidence(gated,base)
+
+
+def test_rhythm_rejects_mismatch_preserves_level_changes():
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('scipy')
+    slow = np.tile([1]+[.08]*24,16)
+    fast = np.tile([1]+[.08]*4,80)
+    a = ref.profile(slow)
+    assert ref.confidence(a,ref.profile(slow*.01))['score'] == 100
+    assert ref.confidence(a,ref.profile(fast))['tier'] == 'weak'
+    # An overlapping strong candidate beats a distinct but unrelated one.
+    pos, overlap = ref.choose(np.r_[slow,fast],slow,[(0,400)],threading.Event())
+    assert pos == 0 and overlap
+    for invalid in (np.zeros(400),np.full(400,np.nan),np.ones(2)):
+        with pytest.raises(ValueError):
+            ref.profile(invalid)

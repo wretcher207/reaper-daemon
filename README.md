@@ -150,7 +150,8 @@ Ask Claude Desktop to "measure the drums" and it does.
 **Daemon Console.** Use Claude Code or the optional Codex listening panel.
 In the development checkout, [compare a reference mix](docs/CONSOLE.md#compare-a-reference-mix)
 with `/reference "C:/Music/Reference.wav"` for one selection or `/refmap "C:/Music/Reference.wav"`
-for up to three loudness-matched pairs. Use `/refplay 1` to hear the first pair.
+for up to three loudness-matched pairs. The panel scores rhythm similarity and flags
+weak matches before review. Use `/refplay 1` to hear the first pair.
 You can also [map a song](docs/CONSOLE.md#review-a-song) with
 `/map`. Select up to three tracks and ask `/scout Where does the bass lose definition?`
 to compare sections and investigate one of them with stems. Use `/without` for
