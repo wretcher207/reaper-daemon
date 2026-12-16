@@ -100,6 +100,29 @@ Expose `record_pair`, `load_verified` and `map_time` with explicit directories. 
 
 ### P01. Reliable listener turns
 
+**Implemented in the development adapter, tested offline.** The
+[review module](../production_review.py) checks one-use receipts, audio
+hashes and per-source observations. `console_codex.exchange` runs one CLI
+process. `review_staged` buffers the response. `review_archived(receipt,
+cancel, exe=..., python=...)` verifies the P00 receipt and stages a new
+blind copy per trial. This last call sends audio to an external model when
+used outside tests. No new panel command starts it.
+
+The adapter expects one final JSON message. Every result carries a
+zero-based source index, low/medium/high uncertainty and one to three
+observations. Nonblind results share a top-level summary. A survey that
+needs a follow-up adds an integer `pick`. Only the local controller resolves
+the index against its original window list. Blind results carry a choice
+instead of a summary. An unavailable source stops the review. The proposal
+parser accepts only supplied candidate and evidence IDs. Its first production
+caller belongs to P04.
+
+Run [adapter tests](../tests/test_console_codex.py) for process failure,
+cancellation and routing. The [archived-pair test](../tests/test_production_evidence.py)
+uses a real local MCP subprocess and simulated model output. Check actual
+CLI message framing, valid response frequency and musical reliability
+separately in P02. Validation cannot establish that a musical claim is true.
+
 In `console_codex.py`, separate one subprocess exchange from `turn` routing. Preserve existing progress, interruption, completion and history behavior. Add `production_review.py` for schema validation and receipt checking. Stage fresh folders per attempt. Capture the final complete answer, buffer it until all checks pass, and keep malformed answers out of history and the panel. Use separate schemas for observations, blind choices and proposals. Enforce one active worker. New structured paths use no automatic paid retry.
 
 First integrate a read-only archived pair. Then cover existing staged paths including `/diagnose`, `/scout` follow-ups, `/songcheck` and `/audition`. Preserve plain chat and existing manual controls. Test fake CLI events for incomplete turn, missing index, stale served file, extra output, reversed order, text resembling commands, process failure, cancel then immediate resubmit and successful next turn. Assert blind argv and MCP tools contain no project reads. Done when missing audio cannot produce advice or a Keep offer.

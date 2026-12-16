@@ -146,6 +146,8 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
         else:
             folder = child
     session.sync(send, listening.context(send), continuing=True)
+    from production_review import declare
+    declare(folder, len(rows))
     (folder / 'survey.json').write_text(json.dumps(dict(song=song, measurements=stats),
                                                    indent=2), encoding='utf-8')
     say('Master levels in order. ' + ', '.join(f"{s['lufs']} LUFS" for s in stats))
@@ -156,17 +158,14 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
                 json.dumps(dict(windows=stats, equal_item_lengths=[g[:12] for g in song['repeats'][:5]], stems=[t['name'] for t in chosen], question=arg)))
     if chosen:
         slots['scout'] = dict(ctx=ctx, rows=rows, chosen=chosen, arg=arg, folder=folder)
-        question += (' Choose one window to investigate with synchronized stems. End with a '
-                     'separate line PICK N where N is the zero-based source_index. No markdown.')
+        question += ' Choose one window to investigate with synchronized stems.'
     return folder, question
 
 
-def follow(send, slots, state, answer, say, cancel):
-    import re
-    match = re.search(r'(?m)^PICK ([0-2])\s*\Z', answer)
-    if not match or int(match[1]) >= len(state['rows']):
+def follow(send, slots, state, pick, say, cancel, *, summary=''):
+    if type(pick) is not int or not 0 <= pick < len(state['rows']) or cancel.is_set():
         raise ValueError('No valid follow-up window. No stems rendered.')
-    row = state['rows'][int(match[1])]
+    row = state['rows'][pick]
     ctx = state['ctx']
     session = slots['session']
     scoped = at(send,row,ctx)
@@ -178,14 +177,7 @@ def follow(send, slots, state, answer, say, cancel):
     report, clips = mix.diagnose(scoped, [t['guid'] for t in state['chosen']],
                                  session=session, say=say, cancel=cancel, anchored=True)
     return mix.stage_review(report, clips, state['arg'] + '\nEarlier sampled masters: ' +
-                            answer[:match.start()][:2000])
-
-
-def require_audio(folder, count):
-    for i in range(count):
-        path = folder / str(i) if i else folder
-        if not (path / 'served').exists():
-            raise ValueError('Incomplete audio review.')
+                            summary[:2000])
 
 
 def check(send, ctx, rows, arg, session, say, cancel, slots):

@@ -5,9 +5,11 @@ Use this file to resume work. The [production spec](ASTRA-PRODUCTION.md) owns be
 ## Package queue
 
 P00 has an offline implementation in [production_evidence.py](../production_evidence.py)
-and [round-trip tests](../tests/test_production_evidence.py). Start P01 with a
-fake CLI stream and a staged archived pair. Verify retrieval before publishing
-any verdict. Keep the adapter's ordinary chat path working.
+and [round-trip tests](../tests/test_production_evidence.py). P01 is wired
+into the development adapter with offline tests. Start P02 with deterministic
+fixture preparation and offline scoring. Use the P01 archived-pair entry
+point only for explicitly requested external trials. Real Astra validation
+of P01 remains open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
 | --- | --- | --- | --- |

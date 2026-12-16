@@ -147,6 +147,8 @@ def stage_review(report, clips, question):
     for i, clip in enumerate(clips[1:], 1):
         child = listening.stage(clip)
         child.rename(folder / str(i))
+    from production_review import declare
+    declare(folder, len(clips))
     prompt = ('Review this synchronized diagnosis. Call listen_excerpt separately for each '
               'source_index from 0 through ' + str(len(clips)-1) + ' inclusive. Zero is the master. '
               'Listen to the master in context and compare the stems. Separate what you hear from '

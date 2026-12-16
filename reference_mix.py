@@ -293,6 +293,8 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
             f"1 to 2 kHz {delta['1000-2000']:+.1f} dB." +
             (' Reference overlaps an earlier excerpt.' if overlap else ''))
     check_cancel(cancel)
+    from production_review import declare
+    declare(folder, len(rows))
     eligible = [r['index'] for r in rows if r['similarity']['tier'] != 'weak']
     if not eligible:
         say('No comparable passage found. Avoid making mix changes from these pairs.')

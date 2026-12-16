@@ -15,6 +15,18 @@ Codex CLI does not supply a dollar total, so the Claude dollar limits cannot
 cap Codex use. The model can inspect the project and hear a staged recording.
 Only explicit panel commands can request selection renders.
 
+In the development checkout, the panel waits for the complete listening
+response and checks that Astra retrieved every requested clip. A blind
+comparison needs observations from both halves with times inside each
+passage. If a clip is missing or the response fails validation, the panel
+withholds the verdict and won't offer Keep for that trial. It won't retry
+the request automatically.
+
+After pressing Stop, let the current request finish closing before sending
+another one. A render already in progress can still finish. You can use the
+normal playback controls to judge a comparison yourself. A retrieval check
+can't tell you whether Astra heard a difference accurately.
+
 ### Compare a reference mix
 
 Use the 3.31 development checkout with the Codex sidecar and the audio

@@ -84,6 +84,8 @@ def test_measurements_and_bundle(tmp_path,monkeypatch):
     assert shared['first_minus_second_db']==pytest.approx(6.02,abs=.01)
     assert shared['simultaneous_pct']==100
     folder,_=mix.stage_review({},[clip,clip],'test')
+    import production_review
+    production_review.prepare(folder)
     monkeypatch.setattr(console_codex,'STAGED',folder)
     assert console_codex.excerpt({'source_index':1})['content'][1]['type']=='audio'
     assert console_codex.excerpt({'source_index':'..'})['isError']

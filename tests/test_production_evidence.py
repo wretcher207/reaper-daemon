@@ -152,3 +152,44 @@ def test_fades_and_reordered_sources(tmp_path, make_pair):
     (staged / "clip.json").write_text(json.dumps(dict(blind.blind(), order="changed first")))
     with pytest.raises(ValueError, match="blind metadata"):
         evidence.load_verified(receipt)
+
+
+def test_archived_pair_mcp_round_trip(make_pair, tmp_path, monkeypatch):
+    """Real blind MCP subprocess, no network or Codex CLI."""
+    import sys
+    import threading
+    import console_codex as adapter
+    sources, pair, staged = make_pair()
+    receipt = evidence.record_pair(tmp_path / "runs", sources, pair, staged)
+    attempts = []
+    def exchange(argv, request, cancel):
+        server = next(v for v in argv if v.startswith("mcp_servers.reaper.args="))
+        _, mode, path = json.loads(server.partition("=")[2])
+        assert mode == "--blind" and path not in attempts
+        attempts.append(path)
+        assert str(staged) != path and str(tmp_path) not in request
+        script = ("import sys,console_codex as c; c.BLIND=True; "
+                  "c.STAGED=c.Path(sys.argv[1]); sys.exit(c.serve())")
+        calls = [dict(id=1, jsonrpc="2.0", method="tools/list", params={}),
+                 dict(id=2, jsonrpc="2.0", method="tools/call",
+                      params=dict(name="listen_excerpt", arguments={"source_index": 0}))]
+        result = subprocess.run([sys.executable, "-c", script, path], timeout=15, check=True,
+                                input="".join(json.dumps(c)+"\n" for c in calls),
+                                text=True, capture_output=True)
+        catalog, served = map(json.loads, result.stdout.splitlines())
+        assert [t["name"] for t in catalog["result"]["tools"]] == ["listen_excerpt"]
+        blocks = served["result"]["content"]
+        assert blocks[1]["type"] == "audio"
+        assert "sha256" not in blocks[0]["text"]
+        import base64
+        assert base64.b64decode(blocks[1]["data"]) == (staged / "clip.wav").read_bytes()
+        obs = [dict(position=p, start_s=.2, end_s=.4, detail="Test tone.")
+               for p in ("first", "second")]
+        return json.dumps(dict(schema_version=1, results=[
+            dict(source_index=0, choice="tie", uncertainty="high", observations=obs)]))
+    monkeypatch.setattr(adapter, "exchange", exchange)
+    for _ in range(2):
+        result = adapter.review_archived(receipt, threading.Event(), exe="unused", python=sys.executable)
+        assert result.results[0]["choice"] == "tie"
+    assert len(attempts) == 2
+    assert not (staged / "served").exists()
