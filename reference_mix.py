@@ -37,18 +37,51 @@ def envelope(samples, rate):
     return np.mean(frames.astype(float)**2, axis=(1, 2))
 
 
-def signature(power):
-    """Match rests, attack activity and rhythmic repetition without matching tone."""
+def profile(power):
+    """Describe activity in a 50 Hz power envelope without comparing EQ or level."""
     import numpy as np
+    from scipy.signal import find_peaks
+    if len(power) < 49 or not np.isfinite(power).all() or power.max() < 1e-12:
+        raise ValueError('Insufficient active audio for a rhythm comparison.')
     level = 10*np.log10(np.maximum(power, 1e-12))
     relative = level - np.percentile(level, 95)
     attacks = np.clip(np.diff(np.maximum(-30, relative)), 0, 12)
     centered = attacks - attacks.mean()
     corr = np.correlate(centered, centered, mode='full')[len(centered)-1:]
     corr /= max(corr[0], 1e-8)
-    return np.r_[np.mean(relative < -20)*3, np.mean(relative < -8)*2,
-                 np.mean(attacks > 3)*4, np.mean(attacks),
-                 [np.max(corr[i:i+4]) for i in range(3, 36, 4)]]
+    # A local accent is an energy peak, not a drum transcription.
+    peaks, _ = find_peaks(relative, prominence=4, distance=3, height=-10)
+    seconds = len(power)/50
+    return dict(seconds=seconds, accents=len(peaks)/seconds,
+                bursts=float(np.sum(np.diff(peaks) <= 6))/seconds,
+                spread=float(np.percentile(relative, 90)-np.percentile(relative, 10)),
+                rests=float(np.mean(relative < -18)),
+                pulse=np.array([np.max(corr[i:i+4]) for i in range(3, 36, 4)]))
+
+
+def confidence(a, b):
+    """Heuristic 0 to 100. The weights and cutoffs are listening aids."""
+    # Ratio for accent density, absolute rates for bursts (both may be zero).
+    rates = [x['accents'] + .25 for x in (a, b)]
+    pulse_error = math.dist(a['pulse'], b['pulse']) / math.sqrt(len(a['pulse']))
+    space_error = abs(a['spread']-b['spread'])/6 + abs(a['rests']-b['rests'])*4
+    factors = {
+        'accent density': min(rates)/max(rates),
+        'rapid bursts': math.exp(-abs(a['bursts']-b['bursts'])/1.5),
+        'gaps and sustain': math.exp(-space_error),
+        'pulse repetition': math.exp(-pulse_error/.20),
+    }
+    raw = 100*sum(w*f for w,f in zip((.30,.25,.20,.25), factors.values()))
+    score = round(raw)
+    reason = min(factors, key=factors.get)
+    if min(a['seconds'], b['seconds']) < 3:
+        score, reason = min(score, 54), 'less than three seconds'
+    elif min(a['accents'], b['accents']) < .5:
+        score, reason = min(score, 54), 'too few distinct accents'
+    tier = 'strong' if score >= 80 else 'usable' if score >= 55 else 'weak'
+    return dict(score=score, raw_fit=round(raw, 3), tier=tier,
+                limitation=reason if score < 95 else None,
+                components={k:round(100*v) for k,v in factors.items()})
 
 
 def check_cancel(cancel):
@@ -73,7 +106,7 @@ def scan(source, cancel):
 
 def choose(power, target, used, cancel):
     import numpy as np
-    wanted = signature(target)
+    wanted = profile(target)
     length = len(target)
     last = len(power)-length
     if last < 0:
@@ -85,12 +118,15 @@ def choose(power, target, used, cancel):
         part = power[pos:pos+length]
         if np.mean(part) <= floor:
             continue
-        distance = float(np.linalg.norm(signature(part)-wanted))
+        fit = confidence(wanted, profile(part))
+        score = fit['score']
         overlap = any(pos < end and pos+length > start for start,end in used)
-        candidates.append((overlap, distance, pos))
+        # Prefer distinct windows within a tier, but never trade a good
+        # match for a weak one solely to avoid overlapping excerpts.
+        candidates.append((score < 55, score < 80, overlap, -score, -fit['raw_fit'], pos))
     if not candidates:
         raise ValueError('No active reference passage found.')
-    overlap, distance, pos = min(candidates)
+    _, _, overlap, _, _, pos = min(candidates)
     used.append((pos, pos+length))
     return pos, overlap
 
@@ -142,11 +178,13 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
             pos, overlap = choose(power[:limit+len(target)], target, used, cancel)
             offset = pos*hop/sr
         y = extract(source, offset, len(x), rate)
+        fit = confidence(profile(envelope(x, rate)), profile(envelope(y, rate)))
+        fit.pop('raw_fit')  # Only used to break ranking ties between capped scores.
         pair = listening.match_samples(x, y, rate)
         a, b = [stats(pair[0]/f'{name}.wav', level)
                 for name, level in zip('AB', pair[2])]
         delta = {k:round(v-b['band_rms_dbfs'][k], 2) for k,v in a['band_rms_dbfs'].items()}
-        row = dict(index=index, mix_start=clip['spec']['start_seconds'],
+        row = dict(index=index, similarity=fit, mix_start=clip['spec']['start_seconds'],
                    reference_start=round(offset, 4), overlaps_previous=overlap,
                    original_lufs=pair[1], mix=a, reference=b, mix_minus_reference_db=delta)
         rows.append(row)
@@ -156,21 +194,32 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
         else:
             folder = child
         pairs.append((pair[0]/'AB.wav', hashlib.sha256((pair[0]/'AB.wav').read_bytes()).hexdigest()))
+        detail = f" Main limitation is {fit['limitation']}." if fit['limitation'] else ""
+        if fit['tier'] == 'weak':
+            detail += ' Use for contrast only. Try a different reference time.'
         say(f"Pair {index+1}. Mix {row['mix_start']:.2f}s, reference {offset:.2f}s. "
+            f"Rhythm similarity {fit['score']}/100 ({fit['tier']}).{detail} "
             f"Matched within {abs(pair[2][0]-pair[2][1]):.2f} LU. "
             f"Mix relative to reference at 60 to 120 Hz {delta['60-120']:+.1f} dB, "
             f"1 to 2 kHz {delta['1000-2000']:+.1f} dB." +
             (' Reference overlaps an earlier excerpt.' if overlap else ''))
     check_cancel(cancel)
-    report = dict(archived=archived, automatic=start is None, pairs=rows)
+    eligible = [r['index'] for r in rows if r['similarity']['tier'] != 'weak']
+    if not eligible:
+        say('No comparable passage found. Avoid making mix changes from these pairs.')
+    report = dict(archived=archived, automatic=start is None, pairs=rows,
+                  comparable_indices=eligible)
     (folder/'reference.json').write_text(json.dumps(report, allow_nan=False, indent=2), encoding='utf8')
     question = ('Call listen_excerpt separately for every source_index from 0 through '
                 f'{len(rows)-1}. Each pair is the project master first, then 0.5s silence, '
-                'then an external reference. Report missing audio. Automatic matches estimate '
-                'rhythmic similarity only. Distinguish arrangement and performance from mix. '
+                'then an external reference. Report missing audio. Similarity is a rhythm '
+                'heuristic, not a probability. Use weak pairs only to explain mismatches. '
+                'Only use comparable_indices for mix advice, and reject any that sound unrelated. '
+                'If none qualify, recommend a different passage and no mix change. '
+                'Distinguish arrangement and performance from mix. '
                 'Compare what you hear with the matched band, crest and stereo measurements. '
                 'Cite passage times and distinguish recurring differences from local ones. '
-                'Suggest one reversible test and what to listen for, or advise no change. '
+                'For comparable passages suggest one reversible test or advise no change. '
                 'Never translate a band difference directly to an EQ move. Verify existing '
                 'plugins and controls with read tools before naming a setting. No edits. '
                 'For archived recordings avoid claims about current settings. Data follows. ' +
@@ -189,7 +238,8 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
     if cmd in ('/reference','/refmap') and not arg:
         say('Use /reference "file.wav" | auto | question for the selection, or replace auto '
             'with a start in seconds. /refmap "file.wav" compares up to three song windows. '
-            'Each render pauses REAPER for up to eight seconds. /refplay 1 replays the first pair.')
+            'Rhythm similarity below 55 means contrast only. 55 to 79 is usable and 80 or higher '
+            'is strong. Each render pauses REAPER for up to eight seconds. /refplay 1 replays the first pair.')
         return
     if cmd == '/refplay':
         pairs = slots.get('reference_pairs', [])

@@ -39,9 +39,31 @@ stereo file that SoundFile can read, such as WAV or FLAC at 32 to 192 kHz.
   of silence, then the reference. Replay needs no render or model call.
 
 Auto scans up to a 30-minute file locally, comparing rests, attacks and
-rhythmic repetition at half-second intervals. It favors separate windows.
-Use an exact timestamp if a different riff or arrangement makes the match
-misleading. No time stretching, pitch shifting or processing of the original
+rhythmic repetition at half-second intervals. It favors the best available
+tier, then separate windows within that tier. A reference passage can repeat
+if it fits better. Use an exact timestamp to choose a passage yourself.
+
+Both modes report **rhythm similarity** out of 100. The score describes
+how the playing lines up in broad terms. Two performances can score highly
+and still differ in melody, instrumentation or guitar tone.
+
+| Score | How to use the pair |
+| --- | --- |
+| 80 to 100 | Strong rhythmic match. Check the arrangement by ear. |
+| 55 to 79 | Usable for a limited comparison. Listen for the flagged difference. |
+| 0 to 54 | Weak. Use for contrast only. Try another passage before changing the mix. |
+
+The panel measures the stereo energy every 20 ms. The score weighs accent
+density (30%), bursts of accents up to 120 ms apart (25%), gaps and sustain
+(20%) and pulse repetition (25%). These are heuristic weights. A 75 means
+usable and carries no statistical probability. Clips shorter than three
+seconds or with fewer than one distinct accent every two seconds score at
+most 54. Energy peaks can come from any instrument.
+
+The report records the four components, the main limitation and the indices
+of comparable pairs. Astra is asked to leave weak pairs out of mix advice
+and recommend another passage if none qualify. All pairs remain available
+for replay. No time stretching, pitch shifting or processing of the original
 file takes place.
 
 The panel attenuates each pair to match integrated loudness within 0.1 LU,
