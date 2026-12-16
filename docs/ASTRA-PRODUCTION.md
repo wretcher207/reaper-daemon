@@ -129,6 +129,10 @@ First integrate a read-only archived pair. Then cover existing staged paths incl
 
 ### P02. Blind evaluation before autonomous decisions
 
+**Offline harness implemented.** See the [benchmark guide](ASTRA-BENCHMARK.md)
+for the commands, controls and interpretation of scores. Real listener
+qualification requires separately authorized trials and independent ratings.
+
 Build `tools/evaluate_listening.py` around [tools/listening_test.py](../tools/listening_test.py), P00 and P01. Default to offline fixture preparation and fake responses. Separate prepare, review and score operations. An explicitly authorized live model run must show its turn count and file scope first. Randomize order privately, balance A/B, save the seed and presentation hashes outside prompts. Fresh process and fresh staging for every repeat. Count failed trials.
 
 - Controls include identical A/A, gain-only after matching, subtle and obvious band changes, transient removal, stereo narrowing, clipping, silence and reordered passages. Detection questions have known answers. Preference questions have no assumed winner. Abstention is valid.

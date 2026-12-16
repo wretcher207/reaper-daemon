@@ -6,10 +6,9 @@ Use this file to resume work. The [production spec](ASTRA-PRODUCTION.md) owns be
 
 P00 has an offline implementation in [production_evidence.py](../production_evidence.py)
 and [round-trip tests](../tests/test_production_evidence.py). P01 is wired
-into the development adapter with offline tests. Start P02 with deterministic
-fixture preparation and offline scoring. Use the P01 archived-pair entry
-point only for explicitly requested external trials. Real Astra validation
-of P01 remains open.
+into the development adapter. P02 has an [offline benchmark and scoring guide](ASTRA-BENCHMARK.md).
+Live format validation remains open. P03 can proceed with offline instrument
+fixtures while live qualification is pending.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
 | --- | --- | --- | --- |
@@ -72,7 +71,7 @@ lua bridge/test_console.lua
 git diff --check
 ```
 
-The first line applies once P00 exists. Include the changed Python modules in the compile check. Lua 5.4 is required for Lua checks. Standard CI installs pytest alone for the Python tests at this baseline. Verify optional audio tests actually ran under NumPy, SciPy, SoundFile and FFmpeg. Add a dedicated audio test job as part of P02 if the existing workflow still skips that coverage.
+Include the changed Python modules in the compile check. Lua 5.4 is required for Lua checks. Standard CI installs pytest alone for the Python tests. The separate P02 audio job installs NumPy, SciPy, SoundFile and FFmpeg. Verify optional audio tests actually ran.
 
 | Gate | Evidence needed |
 | --- | --- |

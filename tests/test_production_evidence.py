@@ -166,6 +166,10 @@ def test_archived_pair_mcp_round_trip(make_pair, tmp_path, monkeypatch):
         server = next(v for v in argv if v.startswith("mcp_servers.reaper.args="))
         _, mode, path = json.loads(server.partition("=")[2])
         assert mode == "--blind" and path not in attempts
+        from pathlib import Path
+        schema = json.loads(Path(argv[argv.index("--output-schema")+1]).read_text())
+        assert set(schema["required"]) == {"results", "schema_version"}
+        assert not schema["additionalProperties"]
         attempts.append(path)
         assert str(staged) != path and str(tmp_path) not in request
         script = ("import sys,console_codex as c; c.BLIND=True; "

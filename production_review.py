@@ -181,7 +181,7 @@ def validate(text, sources, *, blind=False, survey=False):
     _keys(obj, *keys)
     _require(type(obj["schema_version"]) is int and obj["schema_version"] == 1)
     rows = obj["results"]
-    _require(type(rows) is list and len(rows) == len(sources))
+    _require(type(rows) is list and len(rows) == len(sources), "Wrong source count.")
     indexed = {}
     for row in rows:
         _keys(row, "source_index", "observations", "uncertainty", *(["choice"] if blind else []))
@@ -199,10 +199,10 @@ def validate(text, sources, *, blind=False, survey=False):
             pos, start, end = item["position"], item["start_s"], item["end_s"]
             _require(type(pos) is str and pos in expected)
             _require(all(type(v) in (int, float) and 0 <= v <= sources[i].duration
-                         and math.isfinite(v) for v in (start, end)) and start < end)
+                         and math.isfinite(v) for v in (start, end)) and start < end, "Invalid observation time.")
             _text(item["detail"])
             seen.add(pos)
-        _require(seen == expected)
+        _require(seen == expected, "Missing evidence for a passage.")
         indexed[i] = row
     ordered = tuple(indexed[i] for i in range(len(sources)))
     pick = _index(obj["pick"], len(sources)) if survey else None
@@ -217,3 +217,20 @@ def validate(text, sources, *, blind=False, survey=False):
     else:
         summary = _text(obj["summary"], 600)
     return Verdict(summary, ordered, pick)
+
+
+def blind_schema():
+    """CLI output contract for archived listening trials. Validation still runs locally."""
+    def record(**fields):
+        return dict(type="object", properties=fields, required=list(fields),
+                    additionalProperties=False)
+
+    def labels(*values):
+        return dict(type="string", enum=list(values))
+
+    observation = record(position=labels("first", "second"), start_s=dict(type="number"),
+                         end_s=dict(type="number"), detail=dict(type="string"))
+    result = record(source_index=dict(type="integer"), uncertainty=labels("low", "medium", "high"),
+                    choice=labels("first", "second", "tie", "unavailable"),
+                    observations=dict(type="array", items=observation))
+    return record(schema_version=dict(type="integer", enum=[1]), results=dict(type="array", items=result))
