@@ -177,17 +177,10 @@ def match_samples(x, y, rate):
     return folder, levels, measured
 
 
-def stage(clip, pair=None, *, blind=False):
-    import soundfile as sf
+def preview_samples(x, rate, pair):
+    """Prepare the exact signal used for staging and offline verification."""
     from scipy.signal import resample_poly
     import numpy as np
-    folder = new_folder()
-    meta = dict(clip['spec'], scope=clip['scope'], note=clip['note'], pair=bool(pair))
-    if pair:
-        x, rate = sf.read(pair[0] / 'AB.wav')
-        meta.update(order='A, 0.5 seconds silence, B', matched_lufs=pair[2])
-    else:
-        x, rate = read(clip)
     out_rate = min(rate, 32000 if pair else 48000)
     if out_rate != rate:
         divisor = math.gcd(rate, out_rate)
@@ -197,11 +190,25 @@ def stage(clip, pair=None, *, blind=False):
         # digital silence and verify the exact file sent to the listener.
         frames = (len(x) - out_rate//2)//2
         x[frames:-frames] = 0
+    return x / max(1., np.abs(x).max() * 1.01), out_rate
+
+
+def stage(clip, pair=None, *, blind=False):
+    import soundfile as sf
+    folder = new_folder()
+    meta = dict(clip['spec'], scope=clip['scope'], note=clip['note'], pair=bool(pair))
+    if pair:
+        x, rate = sf.read(pair[0] / 'AB.wav')
+        meta.update(order='A, 0.5 seconds silence, B', matched_lufs=pair[2])
+    else:
+        x, rate = read(clip)
+    x, out_rate = preview_samples(x, rate, bool(pair))
     path = folder / 'clip.wav'
-    sf.write(path, x / max(1., np.abs(x).max() * 1.01), out_rate, subtype='PCM_16')
+    sf.write(path, x, out_rate, subtype='PCM_16')
     if pair:
         from tools.listening_test import loudness
         delivered, _ = sf.read(path)
+        frames = (len(delivered) - out_rate//2)//2
         levels = [loudness(t, out_rate) for t in (delivered[:frames], delivered[-frames:])]
         if not all(map(math.isfinite, levels)) or abs(levels[0]-levels[1]) > .1:
             raise ValueError('The audio preview drifted over 0.1 LU. Use /play for the full-rate pair.')

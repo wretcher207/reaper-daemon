@@ -1,8 +1,13 @@
 # Astra implementation playbook
 
-Use this file to resume work. The [production spec](ASTRA-PRODUCTION.md) owns behavior and acceptance criteria. The queue records dependencies, not completion. Look for tracked code and tests, then the latest local HANDOFF.md section for live evidence. The roadmap baseline contains **no completed P packages**. Start at P00 unless newer evidence says otherwise.
+Use this file to resume work. The [production spec](ASTRA-PRODUCTION.md) owns behavior and acceptance criteria. Check the tracked code and tests, then the latest local HANDOFF.md section for live evidence. The queue records dependencies.
 
 ## Package queue
+
+P00 has an offline implementation in [production_evidence.py](../production_evidence.py)
+and [round-trip tests](../tests/test_production_evidence.py). Start P01 with a
+fake CLI stream and a staged archived pair. Verify retrieval before publishing
+any verdict. Keep the adapter's ordinary chat path working.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
 | --- | --- | --- | --- |
@@ -32,7 +37,7 @@ Preferred sequence is P00 through P06, then P07 through P13, then P14. P10 is op
 4. Add deterministic regression tests first, then implement and connect the narrowest caller. Reuse the existing command handlers and typed bridge sender. Never bypass the bridge protocol or create an alternate rendering or mutation path. Verify failure behavior as thoroughly as the successful case.
 5. Run focused tests, the applicable gates below and a clean diff check. Update user help for commands that actually work. Record exact test counts, skips, live limitations and next action. A code commit, a running adapter, a merged branch and a public release are four different states.
 
-## First implementation chat in detail
+## P00 implementation and regression checklist
 
 P00 is a local Python change with no new panel command, model request, REAPER call, private audio requirement or package dependency.
 
