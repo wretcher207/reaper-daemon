@@ -38,27 +38,35 @@ stereo file that SoundFile can read, such as WAV or FLAC at 32 to 192 kHz.
   Use 2 or 3 for later pairs. The project plays first, then half a second
   of silence, then the reference. Replay needs no render or model call.
 
-Auto scans up to a 30-minute file locally, comparing rests, attacks and
-rhythmic repetition at half-second intervals. It favors the best available
+Auto checks up to 30 minutes of audio at half-second intervals using
+the same four cues you see in the panel. It favors the best available
 tier, then separate windows within that tier. A reference passage can repeat
 if it fits better. Use an exact timestamp to choose a passage yourself.
 
-Both modes report **rhythm similarity** out of 100. The score describes
-how the playing lines up in broad terms. Two performances can score highly
-and still differ in melody, instrumentation or guitar tone.
+Both modes score each passage out of 100.
+
+- **Rhythm (45%)** compares accent density, rapid bursts, gaps and pulse
+  repetition using 20 ms energy measurements.
+- **Melody (20%)** compares pitch patterns every 100 ms, allowing one
+  consistent key shift between clips. Chords and backing parts count too.
+- **Instrumentation (20%)** compares the balance across six frequency bands.
+  EQ can change this score even when the instruments stay the same.
+- **Genre compatibility (15%)** estimates stylistic overlap from low and high
+  attack rates, sustain and how often pitches stand out in the mix.
+
+These estimates come from the stereo masters. You can't identify individual
+instruments or assign a genre from them.
 
 | Score | How to use the pair |
 | --- | --- |
-| 80 to 100 | Strong rhythmic match. Check the arrangement by ear. |
+| 80 to 100 | Strong match. Check the arrangement by ear. |
 | 55 to 79 | Usable for a limited comparison. Listen for the flagged difference. |
 | 0 to 54 | Weak. Use for contrast only. Try another passage before changing the mix. |
 
-The panel measures the stereo energy every 20 ms. The score weighs accent
-density (30%), bursts of accents up to 120 ms apart (25%), gaps and sustain
-(20%) and pulse repetition (25%). These are heuristic weights. A 75 means
-usable and carries no statistical probability. Clips shorter than three
-seconds or with fewer than one distinct accent every two seconds score at
-most 54. Energy peaks can come from any instrument.
+A rhythm score below 55 caps the total at 54. That includes clips shorter
+than three seconds or with fewer than one distinct accent every two seconds.
+If either passage lacks enough clear pitch, the panel shows melody as
+unclear, rescales the other weights and caps the total at 79.
 
 The report records the four components, the main limitation and the indices
 of comparable pairs. Astra is asked to leave weak pairs out of mix advice
