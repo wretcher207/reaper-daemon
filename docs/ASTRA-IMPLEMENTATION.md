@@ -7,8 +7,10 @@ Use this file to resume work. The [production spec](ASTRA-PRODUCTION.md) owns be
 P00 has an offline implementation in [production_evidence.py](../production_evidence.py)
 and [round-trip tests](../tests/test_production_evidence.py). P01 is wired
 into the development adapter. P02 has an [offline benchmark and scoring guide](ASTRA-BENCHMARK.md).
-Live format validation remains open. P03 can proceed with offline instrument
-fixtures while live qualification is pending.
+Four generated P02 trials returned valid, correct live responses. Broader
+qualification remains open. P03 has a [generated offline investigation](../tools/focus_mix.py)
+and [replay checks](../tests/test_production_focus.py). The panel command
+remains disabled. P04 can start with offline proposal validation.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
 | --- | --- | --- | --- |

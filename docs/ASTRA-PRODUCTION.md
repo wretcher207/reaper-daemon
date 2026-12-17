@@ -142,6 +142,37 @@ Build `tools/evaluate_listening.py` around [tools/listening_test.py](../tools/li
 
 ### P03. Instrument-level investigation
 
+**Offline implementation.** [The fixture runner](../tools/focus_mix.py) accepts
+`/focusmix` as a local test operation only. The REAPER panel has no new command.
+Use a fresh output directory. Dependencies are the same as the P02 controls.
+
+```text
+python -m tools.focus_mix /focusmix console/production/focus/example
+```
+
+The fixture supplies an independent master, a drum bus and bass. The drum bus
+cannot establish the sound of an isolated kick. The simulated project runs
+from 12 to 14 seconds. Its three bass attacks coincide with, follow by 35 ms
+and precede by 20 ms the corresponding drum attacks. The runner needs no
+credentials, bridge, project media or model. It never renders on a cache miss.
+
+[investigate](../production_focus.py) accepts a synthetic session and snapshot
+sender. It examines up to three non-overlapping 400 ms spans. It ranks rises in
+5 ms stereo RMS blocks during master activity and falls back to sustained energy.
+The offset compares the strongest rise in each source above 15% of that source's
+peak block RMS. A positive offset means the second track was later. Two rises
+in a busy passage may come from different events. Band power uses 100 ms
+Hann windows at 50 ms intervals. Shared frames require both sources above a
+threshold 30 dB below their respective peak block RMS with a floor of -100 dBFS.
+These are exploratory thresholds. Shared energy alone cannot establish masking.
+
+Keep the returned report digest separately. `replay(path, digest, index)` verifies
+the report and numbered WAV files and returns the exact samples for a zero-based
+span, master first. The optional simulated listener must retrieve every staged
+clip and pass P01 validation. Observations appear alongside every overlapping
+span, including contradictory claims. Unmatched observations remain separate.
+No automated agreement score, live listening or editing is enabled.
+
 Extend `mix_diagnosis.py` through an optional `production_focus.py` analysis called by proposed `/focusmix`. The first pass uses one frozen window, master plus one to three explicitly selected sources, at most four captures and one listener turn. Reuse `targets` and `diagnose`. Show role and capture scope, route and bus caveats. A drum bus cannot establish a solo kick. A master-only result must say which attribution is unresolved.
 
 Compute local onset strength, band envelopes, shared active frames and attack offsets. Select up to three short spans with enough energy, record the measuring resolution, and compare observations against those same spans. Do not sum processed stems to reconstruct the master. Offer a separately requested `/without` comparison for a suspect track only after warning about bus response. Test synchronized and offset transients, overlapping but alternating sources, phase cancellation, solo/mute rejection, duplicate names, stale routing and cache reuse. Done when a finding can be replayed with its exact master and source times and a contradictory observation remains visible.

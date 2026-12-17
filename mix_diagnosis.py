@@ -17,10 +17,9 @@ def db(power):
     return round(10 * math.log10(max(float(power), 1e-12)), 2)
 
 
-def analyze(clip):
+def band_frames(x, rate):
     """Hann-windowed stereo power in 100 ms frames, 50 ms hops."""
     import numpy as np
-    x, rate = listening.read(clip)
     if rate < 32000 or x.ndim != 2 or x.shape[1] != 2:
         raise ValueError('Diagnosis requires stereo audio at 32 kHz or higher.')
     n = rate // 10
@@ -31,6 +30,13 @@ def analyze(clip):
     power *= 2 / (n * np.sum(win**2))
     bands = np.stack([power[:, (freq >= lo) & (freq < hi)].sum(axis=1)
                       for lo, hi in zip(BANDS, BANDS[1:])], axis=1)
+    return frames, bands
+
+
+def analyze(clip):
+    import numpy as np
+    x, rate = listening.read(clip)
+    frames, bands = band_frames(x, rate)
     rms = db(np.mean(x*x))
     peak = db(np.max(x*x))
     mid = np.mean(((x[:,0]+x[:,1])*.5)**2)
@@ -92,7 +98,7 @@ def targets(ctx, names):
 
 
 def diagnose(send, names=None, *, focus=None, seconds=8, refresh=False, say=print,
-             cancel=None, session=None, anchored=False):
+             cancel=None, session=None, anchored=False, cache_only=False):
     import numpy
     import soundfile
     if type(seconds) not in (int,float) or not 1 <= seconds <= 8:
@@ -103,6 +109,8 @@ def diagnose(send, names=None, *, focus=None, seconds=8, refresh=False, say=prin
     session = session or CACHE
     ctx = listening.context(send)
     chosen = targets(ctx, names)
+    if cache_only:
+        session.sync(send, ctx, continuing=True)
     if focus and names is None and [t['guid'] for t in chosen] != [
             t['guid'] for t in focus.get('selected_tracks', [])]:
         raise ValueError('Track selection changed. Send the diagnosis again.')
@@ -114,8 +122,15 @@ def diagnose(send, names=None, *, focus=None, seconds=8, refresh=False, say=prin
     for target in [False]+[t['guid'] for t in chosen]:
         if cancel.is_set():
             raise ValueError('Diagnosis cancelled.')
-        clip = listening.capture(send, focus, target, None, say, cancel, session=session,
-                                 continuing=anchored or bool(captures), reuse=not refresh, seconds=seconds)
+        if cache_only:
+            key = listening.window(ctx, focus, target)
+            key['duration_seconds'] = min(seconds, key['duration_seconds'])
+            clip = session.get(key)
+            if not clip:
+                raise ValueError('Missing or changed cache entry. Offline diagnosis cannot render.')
+        else:
+            clip = listening.capture(send, focus, target, None, say, cancel, session=session,
+                                     continuing=anchored or bool(captures), reuse=not refresh, seconds=seconds)
         stats, bands = analyze(clip)
         captures.append(clip)
         results.append(stats)
@@ -136,6 +151,8 @@ def diagnose(send, names=None, *, focus=None, seconds=8, refresh=False, say=prin
                   'Stem FX are included, downstream FX are bypassed. The master includes its FX. '
                   'Dynamic spread is the 90th minus 10th percentile of active 100 ms RMS frames. '
                   'Peaks are sample peaks. No changes applied to the mix.')
+    if cache_only:
+        return report, captures
     folder = listening.new_folder()
     report['report_file'] = str(folder/'diagnosis.json')
     Path(report['report_file']).write_text(json.dumps(report, indent=2, allow_nan=False),encoding='utf-8')
