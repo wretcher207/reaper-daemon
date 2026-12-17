@@ -101,11 +101,32 @@ def chat_request(prompt, history):
     return request
 
 
+def _review_messages(parts, phases, events, faults):
+    """Discard only progress preceding a single candidate for strict validation."""
+    if not parts:
+        return []
+    boundary = events['messages_before_last_listen']
+    if phases[-1] not in (None, 'final_answer') or len(parts) <= boundary:
+        faults['missing_final'] += 1
+    for index, (text, phase) in enumerate(zip(parts[:-1], phases[:-1])):
+        # When phase is absent, only infer progress when a successful
+        # listen followed the message. Never discard a possible JSON verdict.
+        if not (phase == 'commentary' or (phase is None and index < boundary)):
+            faults['ambiguous_message'] += 1
+            break
+        if not text.strip() or any(token in text for token in ('{', '}', '[', ']', '```')):
+            faults['ambiguous_message'] += 1
+            break
+        events['progress'] += 1
+    return parts[-1:]
+
+
 def exchange(argv, request, cancel, *, stream=False):
     """Run exactly one CLI process. Only ordinary chat can stream prose."""
     if cancel.is_set():
         raise InterruptedError
     parts = []
+    phases = []
     events = Counter()
     faults = Counter()
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -150,6 +171,8 @@ def exchange(argv, request, cancel, *, stream=False):
             if item['type'] == 'mcp_tool_call' and item.get('tool') == 'listen_excerpt':
                 # CLI block types describe its log, not what the model heard.
                 events['listen_completed' if item.get('status') == 'completed' else 'listen_other'] += 1
+                if item.get('status') == 'completed':
+                    events['messages_before_last_listen'] = len(parts)
                 result = item.get('result')
                 blocks = result.get('content') if isinstance(result, dict) else None
                 if isinstance(blocks, list):
@@ -165,12 +188,16 @@ def exchange(argv, request, cancel, *, stream=False):
                     faults['late_message'] += 1
                     continue
                 parts.append(text)
+                phases.append(item.get('phase'))
                 if stream and not cancel.is_set():
                     answer(text)
         code = p.wait()
-        if code or faults or events['completed'] != 1 or not parts or (not stream and len(parts) != 1):
+        message_count = len(parts)
+        if not stream:
+            parts = _review_messages(parts, phases, events, faults)
+        if code or faults or events['completed'] != 1 or not parts:
             # Only fixed labels and counts may reach the panel or benchmark record.
-            counts = dict(exit=code, messages=len(parts), completed=events['completed'])
+            counts = dict(exit=code, messages=message_count, completed=events['completed'])
             counts.update(faults)
             counts.update(events)
             detail = ', '.join(f'{key}={value}' for key, value in counts.items())

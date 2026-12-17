@@ -196,6 +196,69 @@ def test_blind_validation(tmp_path, monkeypatch):
             reviews.validate(bad, sources, blind=True)
 
 
+def _fake_turn(items, *, stream=False):
+    events = [dict(type='item.completed', item=item) for item in items]
+    events.append(dict(type='turn.completed'))
+    lines = [json.dumps(event) for event in events]
+    script = f"import sys;sys.stdin.read();print(*{lines!r}, sep=chr(10))"
+    return adapter.exchange([sys.executable, '-c', script], 'goal', threading.Event(),
+                            stream=stream)
+
+
+def _message(text, phase=None):
+    return dict(type='agent_message', text=text, phase=phase)
+
+
+_LISTEN = dict(type='mcp_tool_call', tool='listen_excerpt', status='completed',
+               result=dict(content=[dict(type='text')]))
+
+
+@pytest.mark.parametrize('marked', [False, True])
+def test_progress_then_blind_verdict(tmp_path, monkeypatch, marked):
+    folder = make_stage(tmp_path, True)
+    sources = reviews.prepare(folder, blind=True)
+    fetch(monkeypatch, folder)
+    verdict = json.dumps(response(blind=True))
+    items = ([_LISTEN, _message('Checking both halves.', 'commentary'),
+              _message(verdict, 'final_answer')] if marked else
+             [_message('Listening now.'), _LISTEN, _message(verdict)])
+    text = _fake_turn(items)
+    assert text == verdict
+    assert reviews.validate(text, sources, blind=True).results[0]['choice'] == 'second'
+
+
+@pytest.mark.parametrize('case', ['conflict', 'disguised', 'early_final', 'late_progress',
+                                  'progress_only', 'unmarked_after', 'unknown_phase',
+                                  'failed_tool', 'commentary_verdict', 'premature_verdict'])
+def test_reject_ambiguous_turns(case):
+    verdict = json.dumps(response(blind=True))
+    other = verdict.replace('"choice": "second"', '"choice": "first"')
+    final = _message(verdict, 'final_answer')
+    progress = _message('Checking.', 'commentary')
+    cases = {
+        'conflict': [_message(other), _LISTEN, final],
+        'disguised': [_message(other, 'commentary'), _LISTEN, final],
+        'early_final': [_message('Checking.', 'final_answer'), _LISTEN, final],
+        'late_progress': [_LISTEN, final, progress],
+        'progress_only': [progress, _LISTEN],
+        'unmarked_after': [_LISTEN, _message('Checking.'), _message(verdict)],
+        'unknown_phase': [_message('Checking.', 'unknown'), _LISTEN, final],
+        'failed_tool': [_message('Checking.'), dict(_LISTEN, status='failed'), final],
+        'commentary_verdict': [_LISTEN, _message(verdict, 'commentary')],
+        'premature_verdict': [final, _LISTEN],
+    }
+    with pytest.raises(reviews.ReviewError):
+        _fake_turn(cases[case])
+
+
+def test_progress_does_not_change_streaming_chat(monkeypatch):
+    seen = []
+    monkeypatch.setattr(adapter, 'answer', seen.append)
+    items = [_message('Checking.', 'commentary'), _LISTEN, _message('Done.', 'final_answer')]
+    assert _fake_turn(items, stream=True) == 'Checking. Done.'
+    assert seen == ['Checking.', 'Done.']
+
+
 @pytest.mark.parametrize('line, detail', [
     ('private', 'invalid_json=1'),
     ('[]', 'invalid_event=1'),
