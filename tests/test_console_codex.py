@@ -196,6 +196,29 @@ def test_blind_validation(tmp_path, monkeypatch):
             reviews.validate(bad, sources, blind=True)
 
 
+@pytest.mark.parametrize('line, detail', [
+    ('private', 'invalid_json=1'),
+    ('[]', 'invalid_event=1'),
+    ('{"type":"item.completed","item":"private"}', 'invalid_event=1'),
+    ('{"type":"item.completed","item":{"type":"agent_message"}}', 'invalid_message=1'),
+    ('{"type":"error","message":"private"}', 'error=1'),
+    ('{"type":"turn.completed"}', 'completed=2'),
+])
+def test_cli_failure_details_are_private(line, detail, capfd):
+    tool = dict(type='mcp_tool_call', tool='listen_excerpt', status='completed',
+                result=dict(content=[dict(type='text', text='private'), dict(type='private')]))
+    lines = [json.dumps(dict(type='item.completed', item=tool)), line,
+             '{"type":"turn.completed"}',
+             '{"type":"item.completed","item":{"type":"agent_message","text":"private"}}']
+    script = f"import sys;sys.stdin.read();print(*{lines!r}, sep=chr(10))"
+    with pytest.raises(reviews.ReviewError) as caught:
+        adapter.exchange([sys.executable, '-c', script], 'goal', threading.Event())
+    reason = str(caught.value)
+    assert 'private' not in reason + capfd.readouterr().err
+    assert detail in reason and 'late_message=1' in reason
+    assert 'listen_completed=1' in reason and 'text_blocks=1' in reason
+
+
 @pytest.mark.parametrize('ending', ['missing', 'failed', 'exit', 'extra', 'ok'])
 def test_cli_buffers_structured_messages(ending):
     events = [dict(type='item.completed', item=dict(type='agent_message', text='private'))]
@@ -213,8 +236,12 @@ def test_cli_buffers_structured_messages(ending):
     if ending == 'ok':
         assert run() == 'private'
     else:
-        with pytest.raises(reviews.ReviewError):
+        with pytest.raises(reviews.ReviewError) as caught:
             run()
+        reason = str(caught.value)
+        assert 'private' not in reason
+        assert {'missing': 'completed=0', 'failed': 'turn.failed=1',
+                'exit': 'exit=1', 'extra': 'messages=2'}[ending] in reason
 
 
 @pytest.mark.parametrize('cmd', ['/listen', '/diagnose', '/refmap', '/without', '/compare',

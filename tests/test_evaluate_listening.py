@@ -73,7 +73,9 @@ def test_diagnostic_controls():
 
 
 def test_offline_roundtrip_and_turn_limits(tmp_path, monkeypatch):
+    import json
     import shutil
+    import sys
     from types import SimpleNamespace
     for module in ('numpy', 'scipy', 'soundfile'):
         pytest.importorskip(module)
@@ -89,7 +91,8 @@ def test_offline_roundtrip_and_turn_limits(tmp_path, monkeypatch):
         calls.append(kwargs['question'])
         if len(calls) == 1:
             return SimpleNamespace(results=[dict(choice='tie', uncertainty='medium', observations=[])])
-        raise ValueError('bad answer')
+        script = "import sys;sys.stdin.read();print('private');sys.exit(3)"
+        return bench.adapter.exchange([sys.executable, '-c', script], 'goal', cancel)
     monkeypatch.setattr(bench.adapter, 'review_archived', fake)
     monkeypatch.setattr(bench.shutil, 'which', lambda _: 'fake')
     ids = ['001', '002']
@@ -100,8 +103,11 @@ def test_offline_roundtrip_and_turn_limits(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='budget'):
         bench.review(folder, ids, live=True, turns=1)
     assert not calls
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match='invalid_json=1'):
         bench.review(folder, ids, live=True, turns=2)
+    record = (folder/'live'/'002.json').read_text(encoding='utf8')
+    assert 'private' not in record
+    assert 'exit=3' in json.loads(record)['reason']
     assert len(calls) == 2 and calls[0] == calls[1]
     with pytest.raises(ValueError, match='already'):
         bench.review(folder, ids, live=True, turns=2)

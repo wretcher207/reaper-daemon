@@ -1,5 +1,6 @@
 """Read-only Codex console adapter. Start an ephemeral CLI turn only on Send."""
 import base64
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -105,7 +106,8 @@ def exchange(argv, request, cancel, *, stream=False):
     if cancel.is_set():
         raise InterruptedError
     parts = []
-    completed = failed = False
+    events = Counter()
+    faults = Counter()
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=sys.stderr, text=True, encoding='utf-8', errors='replace',
                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as p:
@@ -125,30 +127,54 @@ def exchange(argv, request, cancel, *, stream=False):
         for line in p.stdout:
             try:
                 event = json.loads(line)
-            except ValueError:
-                failed |= not stream
+            except (ValueError, RecursionError):
+                if not stream:
+                    faults['invalid_json'] += 1
                 continue
-            item = event.get('item') or {}
-            kind = event.get('type')
+            if not isinstance(event, dict) or not isinstance(event.get('type'), str):
+                if not stream:
+                    faults['invalid_event'] += 1
+                continue
+            kind = event['type']
             if kind in ('turn.failed', 'error'):
-                failed = True
-            if kind == 'item.completed' and item.get('type') == 'mcp_tool_call':
-                blocks = (item.get('result') or {}).get('content', [])
-                print('MCP', item.get('tool'), item.get('status'),
-                      [b.get('type') for b in blocks], file=sys.stderr, flush=True)
-            if kind == 'item.completed' and item.get('type') == 'agent_message':
-                text = item['text']
-                if completed or not isinstance(text, str):
-                    failed = True
+                faults[kind] += 1
+            if kind == 'turn.completed':
+                events['completed'] += 1
+            if kind != 'item.completed':
+                continue
+            item = event.get('item')
+            if not isinstance(item, dict) or not isinstance(item.get('type'), str):
+                if not stream:
+                    faults['invalid_event'] += 1
+                continue
+            if item['type'] == 'mcp_tool_call' and item.get('tool') == 'listen_excerpt':
+                # CLI block types describe its log, not what the model heard.
+                events['listen_completed' if item.get('status') == 'completed' else 'listen_other'] += 1
+                result = item.get('result')
+                blocks = result.get('content') if isinstance(result, dict) else None
+                if isinstance(blocks, list):
+                    for block in blocks:
+                        tag = block.get('type') if isinstance(block, dict) else None
+                        events[tag + '_blocks' if tag in ('text', 'audio') else 'other_blocks'] += 1
+            if item['type'] == 'agent_message':
+                text = item.get('text')
+                if not isinstance(text, str):
+                    faults['invalid_message'] += 1
+                    continue
+                if events['completed']:
+                    faults['late_message'] += 1
                     continue
                 parts.append(text)
                 if stream and not cancel.is_set():
                     answer(text)
-            if kind == 'turn.completed':
-                failed |= completed or not parts
-                completed = True
-        if p.wait() != 0 or failed or not completed or not parts or (not stream and len(parts) != 1):
-            raise reviews.ReviewError('Incomplete or unexpected CLI response. No verdict.')
+        code = p.wait()
+        if code or faults or events['completed'] != 1 or not parts or (not stream and len(parts) != 1):
+            # Only fixed labels and counts may reach the panel or benchmark record.
+            counts = dict(exit=code, messages=len(parts), completed=events['completed'])
+            counts.update(faults)
+            counts.update(events)
+            detail = ', '.join(f'{key}={value}' for key, value in counts.items())
+            raise reviews.ReviewError(f'CLI response rejected ({detail}). No verdict.')
     return ' '.join(parts)
 
 
