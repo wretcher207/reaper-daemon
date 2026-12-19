@@ -49,6 +49,54 @@ another one. A render already in progress can still finish. You can use the
 normal playback controls to judge a comparison yourself. A retrieval check
 can't tell you whether Astra heard a difference accurately.
 
+### Search a private reference library
+
+The development Codex console can search local stereo files without
+rendering the project or sending audio to Astra. Add one file or folder
+at a time. A folder scan includes only the audio files directly inside it.
+The optional label after the pipe describes the recording.
+
+```text
+/refindex "C:/Music/References"
+/refindex "C:/Music/References/Track.wav" | chorus
+/refsearch overall | cached
+/refsearch low-end | "C:/Music/My Mix.wav" | 42 | 6
+/refmatch 2
+/refplay 1
+```
+
+The file example searches six seconds starting at 42 seconds. Omit both
+numbers to use the first eight seconds or the available length. A cached
+search needs a verified master recording for the current selection.
+It stops if the cache is empty or stale.
+
+| Search | What it compares |
+| --- | --- |
+| `overall` | Rhythm, pitch sequence, tone and style cues |
+| `low-end` | Relative energy at 30 to 120 Hz and 120 to 300 Hz |
+| `punch` | Short-term peaks and rises in energy |
+| `tone` | Relative energy in six frequency bands |
+| `melody` | Pitch patterns allowing a consistent key shift |
+| `density` | Active time, accent rate and sustain |
+
+Search returns up to three recordings and the start time of each match.
+The scores describe the full mix. Other instruments can affect a bass
+or guitar comparison. A weak overall fit stays marked for contrast even
+when the requested feature scores highly. Unclear pitch can exclude a
+recording from melody search.
+
+`/refmatch 2` prepares the second result at matched loudness. The prepared
+pair becomes pair 1 for `/refplay 1`. You hear your passage first, half
+a second of silence, then the reference. The local report keeps original
+levels separate from the matched measurements.
+
+Use stereo files at 32 to 192 kHz, one second to 30 minutes long. Run
+`/refindex` again after changing or moving a file. Identical copies share
+measurements. The index stores local paths, labels and audio features
+under `console/production/references/`. Source files stay in place.
+Local transcripts can include paths, and matched pairs stay in
+`console/listening/`.
+
 ### Compare a reference mix
 
 Use the 3.31 development checkout with the Codex sidecar and the audio

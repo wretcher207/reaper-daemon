@@ -180,7 +180,7 @@ def scan(source, cancel):
     return power, np.vstack(spectra)
 
 
-def choose(power, target, used, cancel, musical=None):
+def passages(power, target, cancel):
     import numpy as np
     wanted = profile(target)
     length = len(target)
@@ -188,13 +188,19 @@ def choose(power, target, used, cancel, musical=None):
     if last < 0:
         raise ValueError('Reference is too short.')
     floor = max(1e-10, np.percentile(power, 95)*.001)
-    candidates = []
     for pos in sorted(set(range(0, last+1, 25)) | {last}):
         check_cancel(cancel)
         part = power[pos:pos+length]
         if np.mean(part) <= floor:
             continue
-        fit = confidence(wanted, profile(part))
+        candidate = profile(part)
+        yield pos, candidate, confidence(wanted, candidate)
+
+
+def choose(power, target, used, cancel, musical=None):
+    length = len(target)
+    candidates = []
+    for pos, _, fit in passages(power, target, cancel):
         if musical:
             wanted_music, reference_frames = musical
             fit = similarity(fit, wanted_music, musical_profile(reference_frames(pos)))
@@ -274,6 +280,16 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
         row = dict(index=index, similarity=fit, mix_start=clip['spec']['start_seconds'],
                    reference_start=round(offset, 4), overlaps_previous=overlap,
                    original_lufs=pair[1], mix=a, reference=b, mix_minus_reference_db=delta)
+        if archived:
+            # Measure the original samples separately from the loudness-matched comparison.
+            import numpy as np
+            originals = []
+            for signal, level in zip((x, y), pair[1]):
+                _, bands = mix.band_frames(signal, rate)
+                originals.append(dict(lufs_i=level, rms_dbfs=mix.db(np.mean(signal**2)),
+                                      sample_peak_dbfs=mix.db(np.max(signal**2)),
+                                      band_rms_dbfs={k: mix.db(v) for k, v in zip(mix.LABELS, bands.mean(axis=0))}))
+            row['original_measurements'] = originals
         rows.append(row)
         child = listening.stage(clip, pair)
         if index:
@@ -281,10 +297,10 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
         else:
             folder = child
         pairs.append((pair[0]/'AB.wav', hashlib.sha256((pair[0]/'AB.wav').read_bytes()).hexdigest()))
-        detail = f" Main limitation is {fit['limitation']}." if fit['limitation'] else ""
+        detail = f" Main limitation is {fit['limitation'].replace('genre compatibility', 'style cues')}." if fit['limitation'] else ""
         if fit['tier'] == 'weak':
             detail += ' Use for contrast only. Try a different reference time.'
-        scores = ', '.join(f"{k.replace('_', ' ')} {v if v is not None else 'unclear'}"
+        scores = ', '.join(f"{k.replace('genre_compatibility', 'style cues').replace('_', ' ')} {v if v is not None else 'unclear'}"
                            for k,v in fit['components'].items())
         say(f"Pair {index+1}. Mix {row['mix_start']:.2f}s, reference {offset:.2f}s. "
             f"Similarity {fit['score']}/100 ({fit['tier']}). {scores}.{detail} "
@@ -340,6 +356,9 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError('Reference pair changed.')
         return listening.play(path, cancel)
+    if cmd in ('/refindex', '/refsearch', '/refmatch'):
+        import reference_library
+        return reference_library.handle(cmd, arg, focus, slots, say, cancel, send)
     import soundfile as sf
     if 'audition' in slots:
         raise ValueError('Keep or Revert the current audition first.')

@@ -13,7 +13,7 @@ from listening_session import Session
 ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
 SONG = {'/structure', '/flag', '/without', '/map', '/scout', '/songcheck'}
-REFERENCE = {'/reference', '/refmap', '/refplay'}
+REFERENCE = {'/refindex', '/refsearch', '/refmatch', '/reference', '/refmap', '/refplay'}
 COMMANDS = REFERENCE | SONG | {'/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 

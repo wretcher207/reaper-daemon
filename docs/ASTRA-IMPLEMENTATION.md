@@ -17,8 +17,9 @@ and [controller tests](../tests/test_production_trial.py). P06 has a
 [multi-window tests](../tests/test_production_check.py). P07 adds a
 [project map](../song_timeline.py) and [audio analysis](../timeline_audio.py)
 to the development Codex console. See [console instructions](CONSOLE.md).
-The live plugin gate
-and broader listening qualification remain open.
+P08 adds [private reference search](../reference_library.py) and
+[generated retrieval checks](../tests/test_reference_library.py).
+The live plugin gate and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
 | --- | --- | --- | --- |
@@ -183,6 +184,41 @@ in level, attack density and time. A single request exposes only staged
 audio through the listening tool. The reviewed duration records verified
 retrieval, which cannot prove attention. Review text is advisory and the
 alternative is requested in the summary. No returned text is executed.
+
+## P08 local reference search
+
+See [console instructions](CONSOLE.md) for explicit scope and local storage.
+The SQLite index separates paths from content hashes. It stores compressed
+little-endian float32 stereo power envelopes and spectral features, sampled
+every 20 and 100 ms respectively. The hop size and source sample rate map
+frame indices back to exact sample positions. Indexing uses the existing
+two-second scan blocks. One transaction covers all selected files.
+Cancellation rolls back the batch. Bump the feature version if the stored
+representation changes. Reindex explicitly to refresh stale or moved files.
+
+Search walks the half-second candidate grid and final available start
+from the single-file picker. It recomputes the current duration's descriptors
+from the stored features. Search time scales with total indexed duration.
+A final off-grid spectral window can require a source read. Size and time
+checks skip obvious changes. Returned files and the selected pair get
+content checks. The best passage per distinct file hash competes for
+three slots. Differently encoded masters of the same song can still rank
+separately. Role labels are descriptive only.
+
+The overall score uses the existing 45/20/20/15 weights and weak-rhythm
+cap. Specialized scores never alter overall eligibility. Pitch and tone
+reuse their existing components. Other intent scores average exponential
+similarities of relative features. The style proxy cannot identify genre.
+No recording, catalog, or ranking is submitted for model review.
+
+Run `python -m tools.reference_benchmark` for six deterministic labeled
+four-second queries against six eight-second recordings. Each recording
+has a distractor and an exact target at zero or four seconds. Queries vary
+gain, brightness and sample rate. The baseline applies the existing picker
+three times with its used-window list to the same concatenated material.
+Success requires the exact recording and offset. Both methods recovered
+6/6 at rank one and 6/6 in the top three locally. These generated controls
+do not measure generalization to unrelated real masters.
 
 ## Integration checklist
 
