@@ -33,6 +33,9 @@ class Simulation(Controls):
         for track in self.tracks:
             track.update(soloed=False)
 
+    def samples(self, start, change):
+        return self.variant if change else self.master
+
     def __call__(self, cmd, payload, **kwargs):
         import soundfile as sf
         from tools.listening_test import loudness
@@ -58,9 +61,9 @@ class Simulation(Controls):
             return dict(ok=True, data=dict(value=.4875))
         self.captures.append((cmd, payload['start_seconds'], payload['duration_seconds']))
         change = cmd == 'audition_change'
-        samples = self.variant if change else self.master
+        samples = self.samples(payload['start_seconds'], change)
         sf.write(payload['output_file'], samples, self.rate, subtype='PCM_24')
-        data = dict(file_path=payload['output_file'], start_seconds=12, duration_seconds=2,
+        data = dict(file_path=payload['output_file'], start_seconds=payload['start_seconds'], duration_seconds=2,
                     restored=True, revision_after=self.revision, listening_media=dict(still_offline=0),
                     capture_scope='master_output', track=dict(guid='master'),
                     render_loudness_lufs=loudness(samples, self.rate))
@@ -94,20 +97,22 @@ def setup(folder, send):
     return planner, proposal.proposal_id
 
 
-def reviewer(folder, question, cancel):
+def reviewer(folder, question, cancel, *, choices=('tie',)):
     import console_codex as adapter
     saved = adapter.STAGED, adapter.BLIND
     try:
         adapter.STAGED, adapter.BLIND = folder, True
-        audio = adapter.excerpt({})['content'][1]
-        if audio['type'] != 'audio':
-            raise ValueError('Missing staged pair.')
+        for i in range(len(choices)):
+            audio = adapter.excerpt({'source_index': i})['content'][1]
+            if audio['type'] != 'audio':
+                raise ValueError('Missing staged pair.')
     finally:
         adapter.STAGED, adapter.BLIND = saved
     observations = [dict(position=pos, start_s=0, end_s=.2, detail='Simulated attack.')
                     for pos in ('first', 'second')]
-    return json.dumps(dict(schema_version=1, results=[dict(source_index=0, choice='tie',
-                           observations=observations, uncertainty='low')]))
+    results = [dict(source_index=i, choice=choice, observations=observations, uncertainty='low')
+               for i, choice in enumerate(choices)]
+    return json.dumps(dict(schema_version=1, results=results))
 
 
 def main():

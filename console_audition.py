@@ -123,7 +123,12 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
     if cmd == '/hear':
         if guard:
             guard.check_audio()
-        listening.play(trial['pair'][0] / 'AB.wav', cancel)
+            for path, _ in guard.replays:
+                if cancel.is_set():
+                    return
+                listening.play(path, cancel)
+        else:
+            listening.play(trial['pair'][0] / 'AB.wav', cancel)
         return
     if cmd not in ('/keep', '/revert'):
         raise ValueError('Unknown audition decision.')

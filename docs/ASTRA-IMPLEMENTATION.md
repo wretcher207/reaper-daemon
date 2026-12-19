@@ -12,7 +12,9 @@ qualification remains open. P03 has a [generated offline investigation](../tools
 and [replay checks](../tests/test_production_focus.py). The panel command
 remains disabled. P04 has an [offline proposal planner](../production_mix.py)
 and [validation tests](../tests/test_production_mix.py). P05 has an [offline reversible trial](../production_trial.py)
-and [controller tests](../tests/test_production_trial.py). The live plugin gate
+and [controller tests](../tests/test_production_trial.py). P06 has a
+[generated section comparison](../tools/mix_check.py) and
+[multi-window tests](../tests/test_production_check.py). The live plugin gate
 and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -112,6 +114,34 @@ live `/mixtry` panel command. Before enabling one, verify a real mapping,
 obtain render and listening scope, and run the disposable-project gate in
 the [production spec](ASTRA-PRODUCTION.md). Preview can replace Redo history.
 Keep the original project and its saved state untouched.
+
+## P06 offline section comparison
+
+Run `python -m tools.mix_check /mixcheck` with the P05 dependencies. Three
+generated passages start at 12, 24 and 36 seconds. Bass timing and level
+vary by passage. The proposed gain cut stays at 0.5 dB. A scripted listener
+retrieves all three pairs and returns three ties in one response. Expect
+six simulated captures, no recommendation to change the mix and no edits.
+The script discards the temporary files at exit.
+
+`production_trial.mixcheck` takes one proposal ID and one to three disjoint
+windows in the `song_scout.plan` format. Each window uses project seconds
+in `start` and `seconds`, with a duration from one through eight seconds.
+The controller preserves input order and the producer's time selection.
+It verifies the same control and baseline throughout. Each restored pair
+uses P05 measurement limits and an independent shuffle. One missing receipt,
+incomplete verdict or stale project invalidates the comparison.
+
+Only low-uncertainty preferences for the proposed version count as wins.
+Any preference for the original blocks a global recommendation. Two wins
+and a tie qualify. A single win or split result identifies the winning
+passages for local consideration. No automation is inferred.
+
+The default is advisory. With explicit `offer_keep=True`, a qualifying
+global result can expose one audition tied to the final restored revision.
+Hear plays every pair in input order. Keep verifies every pair and receipt
+again before the single change. Revert discards the whole trial. The
+existing `/songcheck` remains advisory. Live `/mixcheck` is disabled.
 
 ## Integration checklist
 
