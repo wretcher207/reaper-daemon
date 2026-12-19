@@ -22,7 +22,7 @@ def bindings(tracks, arg):
     return result
 
 
-def _notes(send, item, mapping):
+def verified_take(send, item):
     reply = send('get_midi_notes', dict(target_track_guid=item['track_guid'], item_index=item['index'],
                  max_notes=4000, include_note_names=False, include_bars=True, project_time=True))
     if not reply.get('ok'):
@@ -40,12 +40,17 @@ def _notes(send, item, mapping):
     item.update(take_offset=take['take_offset'], loop_source=take['loop_source'])
     if take['loop_source'] and not take.get('single_pass'):
         raise ValueError('Loop iterations unresolved')
+    return data['notes']
+
+
+def _notes(send, item, mapping):
+    raw = verified_take(send, item)
     switches = set(mapping.get('keyswitches', {}).values())
     switches.update((mapping.get('force_string') or {}).get('keys', {}).values())
     lo, hi = mapping.get('range', (0, 127))
     offset = None if mapping.get('pitch_offset_unverified') else mapping.get('pitch_offset')
     notes = []
-    for n in data['notes']:
+    for n in raw:
         pitch = n['pitch']
         if n['muted'] or pitch in switches or not lo <= pitch <= hi:
             continue

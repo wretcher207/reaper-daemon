@@ -251,7 +251,7 @@ def _listening(prompt, cmd, slots, cancel, history):
         emit(type='audition', token='')
     # Pending trials stay inaccessible to manual Keep until the verdict passes.
     try:
-        if cmd == '/arrangement':
+        if cmd in ('/arrangement', '/qc'):
             def listen(folder, request, event):
                 return exchange(command(*sys.argv[1:3], folder, blind=True), request, event)
             return console_listening.handle(prompt, slots, answer, cancel, reaper_mcp._send,

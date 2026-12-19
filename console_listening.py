@@ -14,7 +14,7 @@ ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
 SONG = {'/structure', '/flag', '/without', '/map', '/scout', '/songcheck'}
 REFERENCE = {'/refindex', '/refsearch', '/refmatch', '/reference', '/refmap', '/refplay'}
-COMMANDS = REFERENCE | SONG | {'/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
+COMMANDS = REFERENCE | SONG | {'/qc', '/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 
 
@@ -246,6 +246,9 @@ def handle(prompt, slots, say, cancel, send, *, arrangement_listener=None):
     if 'audition' in slots and cmd == '/a':
         raise ValueError('Keep or Revert the current audition first.')
     session = slots.setdefault('session', Session())
+    if cmd == '/qc':
+        import production_qc
+        return production_qc.handle(arg, slots, say, cancel, send, arrangement_listener)
     if cmd == '/arrangement':
         import timeline_audio
         return timeline_audio.handle(arg, slots, say, cancel, send, arrangement_listener)

@@ -19,6 +19,8 @@ and [controller tests](../tests/test_production_trial.py). P06 has a
 to the development Codex console. See [console instructions](CONSOLE.md).
 P08 adds [private reference search](../reference_library.py) and
 [generated retrieval checks](../tests/test_reference_library.py).
+P09 adds [release checks](../production_qc.py) and a
+[generated detector benchmark](../tools/qc_benchmark.py).
 The live plugin gate and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -219,6 +221,79 @@ three times with its used-window list to the same concatenated material.
 Success requires the exact recording and offset. Both methods recovered
 6/6 at rank one and 6/6 in the top three locally. These generated controls
 do not measure generalization to unrelated real masters.
+
+## P09 release checks
+
+The development console stores local JSON reports with exact zero-based
+sample indices and lengths. See [console instructions](CONSOLE.md).
+`complete` describes scan coverage only. It never approves a release.
+Errors include decode failure, non-finite PCM and no usable signal.
+Threshold flags describe measured departures. Review flags need context.
+Up to 100 details per detector are retained along with full counts.
+
+The scanner decodes stereo in half-second blocks at native rate using
+float64 samples. A one-frame overlap checks the boundary derivative.
+Open intervals carry into later blocks. The loudness meter receives
+each fresh frame once over a pipe. A missing measurement leaves LUFS
+unavailable and an explicit loudness target unresolved. No true peak is
+reported. SHA-256 checks bind replay and review to the scanned file.
+
+The optional JSON object after the file path accepts these defaults.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| peak_dbfs | 0 | Sample ceiling |
+| lufs | null | Integrated target, disabled by default |
+| tolerance_lu | 1 | Allowed distance from the integrated target |
+| clip_samples | 3 | Consecutive samples at either rail per channel |
+| jump | 0.8 | Absolute change between adjacent samples |
+| silence_dbfs | -80 | Maximum level on both channels during quiet runs |
+| silence_seconds | 0.5 | Minimum quiet duration |
+| end_dbfs | -35 | Last sample threshold |
+| mono_loss_db | 6 | Folded RMS drop relative to stereo RMS |
+| level_change_db | 10 | Change between adjacent active RMS windows |
+| crest_change_db | 8 | Change in sustained peak relative to RMS |
+
+The dynamics check uses the level reached by roughly one millisecond
+of samples in a window. This reduces double counting of isolated clicks.
+Only windows of at least 100 ms are eligible for window comparisons.
+Clipping runs are possible saturation, even when the sound is intentional.
+
+### Generated detector results
+
+Run `python -m tools.qc_benchmark` locally. The fixtures use 32 kHz stereo.
+An alarm on a deliberate rest, sharp attack, breakdown or distortion
+counts as a false alarm. The clean control had no flags. The two delivery
+target tests use FFmpeg. These small controls do not estimate real-world
+accuracy.
+
+| Detector | Hits | Misses | False alarms | Timing tolerance |
+| --- | ---: | ---: | ---: | --- |
+| Clipping | 1 | 0 | 1 | 1 sample |
+| Jump | 3 | 0 | 4 | 1 sample |
+| Silence | 2 | 0 | 1 | 1 sample |
+| Cut tail | 1 | 0 | 0 | 1 sample |
+| Mono loss | 1 | 0 | 0 | 500 ms |
+| Level change | 2 | 0 | 2 | 500 ms |
+| Dynamic change | 2 | 0 | 0 | 500 ms |
+| Non-finite | 1 | 0 | 0 | 1 sample |
+| Decode | 1 | 0 | 0 | 1 sample |
+| No signal | 1 | 0 | 0 | 1 sample |
+| Sample ceiling | 1 | 0 | 0 | File |
+| Integrated loudness | 1 | 0 | 0 | File |
+
+Project checks use a stable before and after snapshot. The MIDI check
+requires verified project time and item identity. An incomplete take
+suppresses drum comparisons for that track. The existing golden rule
+runs per channel and pitch, ordered by project quarter notes. Coincident
+hits are reported separately as possible layers. Explicit instrument maps
+supply playing ranges, switches and velocity splits. Switch events alone
+cannot establish the resulting sound. The automation check reports
+stored value changes above 0.5 within 5 ms on the same envelope lane.
+Separate automation items are never treated as adjacent points. This
+heuristic does not establish audible clicks or effective parameter values.
+See [project tests](../tests/test_qc_project.py) and
+[audio tests](../tests/test_production_qc.py).
 
 ## Integration checklist
 

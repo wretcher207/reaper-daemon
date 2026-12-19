@@ -1,5 +1,48 @@
 # Daemon Console
 
+## Release checks in the development Codex console
+
+Use `/qc file` with the full path to a local stereo master. The scanner
+reads the file on your computer. It saves a private report under
+`console/production/qc/` and lists up to three passages to check.
+
+```text
+/qc file "C:/Music/Master.wav"
+/qc file "C:/Music/Master.wav" | {"peak_dbfs":-1,"lufs":-14,"tolerance_lu":1}
+/qc play 1
+/qc review
+```
+
+The second example sets your own sample peak and integrated loudness
+targets. The default peak ceiling is 0 dBFS. No loudness target is assumed.
+FFmpeg measures integrated loudness when available. True peak is unmeasured.
+Use NumPy and SoundFile for file checks. Review also uses SciPy.
+
+`/qc play 1` plays a local copy of the first flagged passage. Only
+`/qc review` sends audio to Astra. It requests one review of up to three
+excerpts, each at most four seconds. The feedback covers those excerpts
+only. The console keeps staged recordings locally and the transcript can
+include the file path. Run another scan if the file changes.
+
+For a project check, stop playback and name one track or one FX control.
+
+```text
+/qc midi Kit=drums
+/qc midi Bass=umansky
+/qc automation Bass | EQ | Output Gain
+```
+
+Use your exact track and plugin names or their GUIDs, and the exact
+parameter name. MIDI timing requires the updated bridge. The drum check
+looks for repeated velocities. Instrument maps identify keyswitches and
+notes outside the mapped range. The automation check reads existing
+envelope points. No command here adds markers, changes notes or renders
+the project.
+
+Listen before making changes. A planned pause can trigger a silence flag,
+a hard hit can look like a click, and a deliberate switch can cause an
+abrupt automation change.
+
 ## Musical timeline in the development Codex console
 
 `/structure` reads the project without rendering audio. It checks the
