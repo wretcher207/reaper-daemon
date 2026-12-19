@@ -15,6 +15,8 @@ from tools.mix_plan import Controls, scripted
 
 
 class Simulation(Controls):
+    preview_values = (.4875,)
+
     def __init__(self):
         import numpy as np
         super().__init__()
@@ -54,7 +56,7 @@ class Simulation(Controls):
         if cmd != 'capture_track_audio':
             assert payload['expected_session'] == 'offline'
             assert payload['before'] == self.knob['normalized_value'] == .5
-            assert payload['proposed_value'] == .4875
+            assert payload['proposed_value'] in self.preview_values
         if cmd == 'keep_audition':
             self.history.append(('Keep audition: Bass / Band 1 Gain', self.knob.copy()))
             self.knob.update(normalized_value=.4875, formatted_value='-0.5 dB')
@@ -68,7 +70,8 @@ class Simulation(Controls):
                     capture_scope='master_output', track=dict(guid='master'),
                     render_loudness_lufs=loudness(samples, self.rate))
         if change:
-            data['audition'] = dict(value=.4875, formatted='-0.5 dB')
+            value = payload['proposed_value']
+            data['audition'] = dict(value=value, formatted=f'{(value-.5)*40:.1f} dB')
         return dict(ok=True, data=data)
 
     def undo(self):

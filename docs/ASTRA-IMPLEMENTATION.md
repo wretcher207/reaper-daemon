@@ -30,6 +30,9 @@ P12 has a [simulated drum comparison](../creative_audition.py) and
 of the P11 directions remains disabled.
 P13 adds [serial panel reviews](../production_panel.py) with
 [scripted offline checks](../tests/test_production_panel.py).
+P14 adds an [offline bounded mix run](../production_run.py) and
+[generated controls](../tests/test_production_run.py). Live mix runs
+and automatic Keep are disabled.
 The live plugin gate and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -458,6 +461,75 @@ pop on the same bytes. The single and paired reports each offered one
 listening check. These are regression fixtures with supplied answers.
 Human ratings of live advice on identical clips are still needed before
 increasing the default beyond two roles.
+
+## P14 bounded mix runs with generated audio
+
+Use these commands from the checkout. The first prints a dry plan.
+The second runs the same fixture with scripted ties.
+
+```text
+python -m tools.mix_run /mixrun
+python -m tools.mix_run /mixrun --demo
+python -m pytest tests/test_production_run.py -q -rs
+```
+
+The demo needs NumPy, SciPy, SoundFile and FFmpeg. It generates its own
+master, drums and bass. The offline diagnosis uses cached recordings.
+The demonstration uses a temporary directory and discards the recordings
+and journal on exit. There is no live console command or external turn.
+
+### What the plan permits
+
+The controller binds one P04 proposal to the generated session and
+rescans the same gain control for a second setting. The plan fixes the
+goal, session and project identity, revision, target GUIDs, indices,
+names, original value, exact allowed values, dB limit, evidence,
+passages, expiry, wall time and action limits. A changed plan cannot
+start. The initial cap is two settings, three protected passages,
+twelve preview captures and two blind reviews. No diagnostic renders
+or follow-up turns are included.
+
+The fixture compares a 0.5 dB cut and boost on one bass EQ band against
+the same original. Three two-second passages start at 12, 24 and 36
+seconds. P06 handles the matched pairs, shuffling, receipts and section
+checks. The controller checks the restored display, normalized value
+and baseline recording hashes. It stops if a preview repeats the
+original or a previous candidate. A tie, loss, uncertain preference or
+unsafe measurement in any protected passage stops the run without
+retaining a change. The demo uses six captures and one scripted review.
+Two qualifying settings go back to the producer for a decision. There
+is no confidence ranking or additional listening turn.
+
+### Simulated producer decision and recovery
+
+The default plan has no Keep permission. The separate one-candidate
+fixture with `manual=True` reserves one producer Keep, one final capture
+and one targeted rollback. It requires a fresh explicit decision tied
+to the run ID. Declining leaves the original in place. Keep uses the
+existing guarded audition path and checks the plugin independently.
+The first protected passage is captured again. Exact equality with
+the approved preview is useful for this deterministic fixture. It is
+not a general audio-quality test. A different recording triggers a
+simulated rollback only if the host can still identify the precise
+receipt, revision, control and top history entry. A new readback must
+confirm the original. No generic Undo is issued.
+
+`Run` requires a shared journal root for the simulated host. Each run
+writes a private run.json in its own directory. An exclusive active
+file identifies the owner. The controller flushes and replaces the
+journal before dispatch and after readback. `reconcile` inspects the
+active marker and identity without replaying writes. A timeout or
+unfinished mutation blocks the next run. Preserve the journal and
+inspect the state. A matching identity does not establish restoration.
+
+The tests inject interruptions before a write, during preview, after
+a plugin readback, before acknowledgment and after Keep. A separate
+fixture terminates a child process at preview dispatch and checks the
+journal from the parent. None proves recovery inside REAPER. Before
+considering live retention, qualify P02, verify P05 restoration and P06
+comparisons on disposable sessions, test real crash recovery at each
+boundary and establish a uniquely identified rollback with post-change
+audio checks. The existing manual audition remains the live endpoint.
 
 ## Integration checklist
 
