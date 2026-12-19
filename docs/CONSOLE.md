@@ -1,5 +1,54 @@
 # Daemon Console
 
+## Three drum directions in the development Codex console
+
+Run `/structure` on a project with named regions and readable MIDI.
+Use the track mappings for your instruments when available. Type
+`/directions` to see the cached project name and up to eight region names.
+Refresh the snapshot after changing projects or editing the passage.
+
+```text
+/structure
+/directions
+/directions Demo.rpp | Verse | 4 | drums=monarch-drums | build | hit | rest
+```
+
+This asks for four bars based on the Verse in Demo.rpp. Start with a
+single kick, build by doubling the hat rate halfway through and leave
+the last beat empty. Replace the project and region with the exact names
+from your snapshot. The new phrase can be a different length from the region.
+
+| Field | Choices |
+| --- | --- |
+| Length | 2 to 16 whole bars |
+| Instrument | One mapped drum instrument, such as `drums=monarch-drums` |
+| Brief | `build` doubles the hat rate, `thin` halves it, `hold` keeps quarter notes |
+| First beat | `hit` for a kick alone or `rest` for silence |
+| Last beat | `hit` for a kick alone or `rest` for silence |
+
+The planner supports steady 4/4 at 40 to 320 whole BPM. It counts where
+MIDI notes start across the region. Unmapped tracks may include
+keyswitches. Check the warnings from `/structure` before relying on the result.
+
+**Continuation** follows the passage's activity and offbeat emphasis.
+**Contrast** moves the snare to beat three and changes the kick density.
+**Wildcard** carries a repeating kick pattern across the bar line.
+Each plan shows the first two bars. Every character covers a sixteenth
+note. An X marks a hit and a dot marks a rest. The short ID identifies
+the score. No MIDI, audio, or REAPER edits are created.
+
+To comment on a plan in the latest set, use its name and give a reason.
+
+```text
+/directions feedback wildcard revise new | Give the ending more room
+```
+
+Choose `continuation`, `contrast` or `wildcard`, then `use`, `revise` or
+`reject`, then `familiar`, `new` or `unsure`. Even `use` records feedback
+only. A new structure scan or planning request clears the previous
+feedback target. Plans and comments stay in `console/production/directions/`.
+The console also keeps a local transcript. These commands make no model calls.
+
 ## Personal preferences in the development Codex console
 
 Type `/taste` for help. Profiles start off. Choose a name and use it on

@@ -1894,8 +1894,9 @@ class ConsoleSidecar:
         self.send_now(prompt["text"], focus=prompt.get("focus"))
 
     def send_now(self, text, focus=None):
-        if (text.split(maxsplit=1) or [''])[0].lower() == '/taste' and self.config['provider'] != 'codex':
-            failure = err('LOCAL_ONLY', 'Use /taste in the development Codex console.')
+        command = (text.split(maxsplit=1) or [''])[0].lower()
+        if command in ('/taste', '/directions') and self.config['provider'] != 'codex':
+            failure = err('LOCAL_ONLY', f'Use {command} in the development Codex console.')
             self.write_event(dict(t='error', ts=utc_iso(), **failure['error']))
             return failure
         self.turn_focus = focus

@@ -23,6 +23,8 @@ P09 adds [release checks](../production_qc.py) and a
 [generated detector benchmark](../tools/qc_benchmark.py).
 P10 adds [opt-in preferences](../producer_preferences.py) and descriptive
 catalog summaries in the [development console](CONSOLE.md).
+P11 adds [local drum directions](../creative_candidates.py) with
+[offline tests](../tests/test_creative_candidates.py).
 The live plugin gate and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -325,6 +327,37 @@ Density counts simultaneous onsets once per track. Each spectral frame
 covers about 100 ms. Duplicate audio bytes count once per profile.
 Different encodings and user labels can still represent the same song.
 No traversal of the reference collection or song history is required.
+
+## P11 local drum directions
+
+Run `python -m pytest tests/test_creative_candidates.py tests/test_drum_workshop.py tests/test_songplan.py -q`.
+See [console syntax](CONSOLE.md). This first planner takes a structured
+brief. It uses a named P07 snapshot region and keeps the snapshot tempo.
+It rejects tempo maps beyond a single base marker at zero. It does not
+verify the live tab or the loaded kit. The supported length is 2 to 16 bars.
+
+The planner counts occupied sixteenths across readable tracks, with
+six or more per bar treated as busy. If over half fall outside quarter
+beats, the continuation anticipates beat three. The region start anchors
+the grid. Source notes, stored preferences and sibling scores stay out of
+workshop requests. When the style requires history, the wildcard checks
+the bounded recent summary for explicit step groupings before selecting
+a cycle. The rules are deterministic. No independent models judge the results.
+
+Each private run uses `drum_workshop.prepare`. Continuation occupies
+the fresh folder. Each role has an unapproved `sheet.json` checked and
+fingerprinted by songplan, plus a DSL score and intent. Workshop evaluation
+with `score_only=True` skips humanization, velocity generation, MIDI files
+and audition eligibility. A pair sharing at least 85 percent of the union
+of its kick and snare positions blocks presentation. This is a structural
+heuristic. A completed run has a `directions.json` with full fingerprints,
+the cached passage identity and the relative evaluation report path.
+Request feedback uses the evaluated score digest. It never promotes
+preferences, approves drafts or appends song history.
+
+P12 must separately verify source state, kit availability, isolation,
+the selected sheet fingerprint and approval before drafting. Keep the
+existing velocity and readback checks on the eventual write path.
 
 ## Integration checklist
 

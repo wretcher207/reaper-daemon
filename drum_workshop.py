@@ -247,7 +247,7 @@ def load_workspace(path):
     return workspace, manifest
 
 
-def evaluate(path):
+def evaluate(path, *, score_only=False):
     workspace, manifest = load_workspace(path)
     run = workspace / ('evaluation-' + uuid.uuid4().hex)
     run.mkdir()
@@ -273,6 +273,15 @@ def evaluate(path):
                 raise ValueError(f'Excluded families present: {sorted(forbidden)}')
             if not events:
                 raise ValueError('Candidate contains no hits')
+            if score_only:
+                missing = groovekit.unmapped_lanes(parsed)
+                if missing:
+                    raise ValueError(' '.join(missing))
+                (run / (name + '.dsl')).write_text(source, encoding='utf-8')
+                item.update(valid=True, dsl_sha256=digest(source), intent=intent,
+                            length_bars=bars, family_hits=dict(Counter(f for _, f in events)))
+                parsed_candidates[name] = parsed
+                continue
             # Keep scores unchanged; render through the existing humanizer.
             rendered, info = groovekit.build(source, seed=manifest['seed'] + index)
             end = bars * 4 * info['ppq']
@@ -337,6 +346,8 @@ def evaluate(path):
               'policy': 'Keep every valid candidate, including the wildcard. Similarity is advisory; no automatic winner.',
               'quality': 'unassessed; requires listening through the destination kit',
               'report': str(run / 'report.json')}
+    if score_only:
+        report.update(score_only=True, audition_candidates=[], quality='Score comparison only. No MIDI or audio.')
     write_json(run / 'report.json', report)
     return report
 
