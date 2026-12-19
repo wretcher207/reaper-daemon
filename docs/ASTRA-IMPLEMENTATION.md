@@ -28,6 +28,8 @@ P11 adds [local drum directions](../creative_candidates.py) with
 P12 has a [simulated drum comparison](../creative_audition.py) and
 [generated controls](../tests/test_creative_audition.py). Live audition
 of the P11 directions remains disabled.
+P13 adds [serial panel reviews](../production_panel.py) with
+[scripted offline checks](../tests/test_production_panel.py).
 The live plugin gate and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -416,6 +418,46 @@ feedback. Source insertion requires separate authorization, destination
 conflict detection, native Undo and readback. Until then the intended
 destination is the isolated draft tab. Pitched parts are outside this
 fixture.
+
+## P13 independent production reviews
+
+Run `python -m pytest tests/test_production_panel.py -q -rs`. Receipt,
+role and reduction tests use generated PCM with the standard library.
+The console and P03 controls also use NumPy, SciPy and SoundFile.
+The P03 fixture requires FFmpeg. See [console commands](CONSOLE.md).
+
+The console freezes the current QC excerpts after verifying the master.
+The offline P03 adapter verifies the report and replays the master from
+each span. It withholds isolated stems and measurements. Each role gets
+a unique temporary directory, P01 request tickets and a serial ephemeral
+turn with only listen_excerpt. The controller counts attempts before
+dispatch, verifies all retrieval receipts and removes temporary copies
+even after cancellation. A receipt proves access, not perception.
+
+Each observation uses a role-specific topic, concern or clear, and
+a short audible description. P01 validates the source, interval and
+response shape. Only the panel opts into empty observations for an
+unavailable source. Out-of-scope labels, missing observations and high
+uncertainty stay outside agreement. This checks the declared topic and
+format. It cannot establish that a free-text observation is correct.
+
+The reducer splits each topic and source at observation boundaries.
+Only overlapping time from distinct roles counts as agreement or
+disagreement. A lone perspective remains visible. The report prioritizes
+disagreement and asks one local follow-up question. No majority vote,
+synthesis request or editing action follows. Interrupted runs preserve
+completed roles. The private report records hashes, time origins, roles,
+attempts, validated observations, failures and the follow-up.
+
+### Generated comparison
+
+The four-second control contains a brief pop at one second and a pause
+from two to three seconds. The scripted producer located the pause.
+Adding the scripted engineer retained that observation and located the
+pop on the same bytes. The single and paired reports each offered one
+listening check. These are regression fixtures with supplied answers.
+Human ratings of live advice on identical clips are still needed before
+increasing the default beyond two roles.
 
 ## Integration checklist
 

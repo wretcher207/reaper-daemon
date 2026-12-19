@@ -25,7 +25,7 @@ jobs:
           tests/test_console_codex.py tests/test_reference_mix.py tests/test_reference_library.py
           tests/test_song_timeline.py tests/test_timeline_audio.py tests/test_production_qc.py tests/test_qc_project.py tests/test_producer_preferences.py
           tests/test_production_trial.py tests/test_production_mix.py tests/test_production_check.py
-          tests/test_creative_audition.py tests/test_production_focus.py tests/test_mix_diagnosis.py tests/test_song_scout.py -q -rs
+          tests/test_production_panel.py tests/test_creative_audition.py tests/test_production_focus.py tests/test_mix_diagnosis.py tests/test_song_scout.py -q -rs
 
   bridge-lua:
     # The whole point of the OS matrix: the bridge's atomic write uses os.rename,

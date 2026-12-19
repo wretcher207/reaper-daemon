@@ -14,7 +14,7 @@ ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
 SONG = {'/structure', '/flag', '/without', '/map', '/scout', '/songcheck'}
 REFERENCE = {'/refindex', '/refsearch', '/refmatch', '/reference', '/refmap', '/refplay'}
-COMMANDS = REFERENCE | SONG | {'/directions', '/taste', '/qc', '/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
+COMMANDS = REFERENCE | SONG | {'/panel', '/directions', '/taste', '/qc', '/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 
 
@@ -240,6 +240,9 @@ def handle(prompt, slots, say, cancel, send, *, arrangement_listener=None):
     parts = text.strip().split(maxsplit=1)
     cmd = parts[0].lower()
     arg = parts[1].strip() if len(parts) == 2 else ''
+    if cmd == '/panel':
+        import production_panel
+        return production_panel.handle(arg, slots, say, cancel, arrangement_listener)
     if cmd == '/structure':
         slots.pop('directions', None)
     if cmd == '/directions':

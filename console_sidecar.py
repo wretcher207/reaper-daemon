@@ -1895,7 +1895,7 @@ class ConsoleSidecar:
 
     def send_now(self, text, focus=None):
         command = (text.split(maxsplit=1) or [''])[0].lower()
-        if command in ('/taste', '/directions') and self.config['provider'] != 'codex':
+        if command in ('/taste', '/directions', '/panel') and self.config['provider'] != 'codex':
             failure = err('LOCAL_ONLY', f'Use {command} in the development Codex console.')
             self.write_event(dict(t='error', ts=utc_iso(), **failure['error']))
             return failure

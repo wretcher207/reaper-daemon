@@ -251,7 +251,7 @@ def _listening(prompt, cmd, slots, cancel, history):
         emit(type='audition', token='')
     # Pending trials stay inaccessible to manual Keep until the verdict passes.
     try:
-        if cmd in ('/arrangement', '/qc'):
+        if cmd in ('/arrangement', '/qc', '/panel'):
             def listen(folder, request, event):
                 return exchange(command(*sys.argv[1:3], folder, blind=True), request, event)
             return console_listening.handle(prompt, slots, answer, cancel, reaper_mcp._send,
@@ -302,7 +302,7 @@ def turn(argv, prompt, history, cancel, slots=None):
     failure = True
     cmd = (prompt.split() or [''])[0].lower()
     from console_listening import COMMANDS
-    if cmd in ('/taste', '/directions') and slots is None:
+    if cmd in ('/taste', '/directions', '/panel') and slots is None:
         slots = {}  # Never forward profile commands to chat.
     local = slots is not None and cmd in COMMANDS
     try:

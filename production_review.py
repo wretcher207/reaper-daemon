@@ -169,7 +169,7 @@ class Verdict:
     pick: int | None
 
 
-def validate(text, sources, *, blind=False, survey=False):
+def validate(text, sources, *, blind=False, survey=False, allow_unavailable=False):
     for source in sources:
         source.verify()
     obj = _parse(text)
@@ -193,6 +193,9 @@ def validate(text, sources, *, blind=False, survey=False):
         seen = set()
         expected = {"first", "second"} if sources[i].pair else {"single"}
         obs = row["observations"]
+        if allow_unavailable and not blind and not survey and obs == []:
+            indexed[i] = row
+            continue
         _require(type(obs) is list and 1 <= len(obs) <= 3)
         for item in obs:
             _keys(item, "position", "start_s", "end_s", "detail")

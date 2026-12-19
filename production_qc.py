@@ -476,7 +476,7 @@ def handle(arg, slots, say, cancel, send, listen):
     if not arg or arg == 'help':
         say('Use /qc file with a local stereo file, /qc midi Kit=drums or '
             '/qc automation Track | Plugin | Parameter. Use /qc play 1 for local playback. '
-            'Only /qc review sends excerpts to Astra.')
+            'Use /qc review or /panel qc review 2 to send excerpts to Astra.')
         return
     if 'audition' in slots:
         raise ValueError('Keep or Revert the current audition first.')
@@ -508,6 +508,7 @@ def handle(arg, slots, say, cancel, send, listen):
             say(f"{obs['start']:.3f}s ({obs['uncertainty']} uncertainty) {obs['detail']}")
         say(f"Review saved in {saved}")
         return
+    slots.pop('panel', None)
     slots.pop('qc', None)
     path = None
     if mode == 'file':

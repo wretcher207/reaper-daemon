@@ -1,5 +1,57 @@
 # Daemon Console
 
+## Review a passage from several perspectives
+
+In the development Codex console, scan a stereo master and check the
+passages before sending anything to Astra.
+
+```text
+/qc file "C:/Music/Master.wav"
+/panel qc
+/qc play 1
+```
+
+These commands stay local. The scan needs at least one playable finding.
+`/panel qc` lists the timing and total audio per reviewer. The panel uses
+up to three excerpts of up to four seconds each. To send those excerpts
+for two reviews, type the following command.
+
+```text
+/panel qc review 2
+```
+
+The producer considers pacing. The listener describes what holds their
+attention. Each gets a fresh copy of the same recordings in a separate
+turn. Neither sees the other answer, your chat history, filenames or
+the scanner's findings. Both use the same model, so they can share the
+same blind spots.
+
+To choose the roles yourself, give the exact number of turns followed
+by the names. Each review command starts a new set of turns. For example,
+`/panel qc review 2 engineer mixer` sends the excerpts twice. You can
+request a single perspective with `/panel qc review 1 listener`.
+
+| Role | What to listen for |
+| --- | --- |
+| producer | Pacing and changes in energy |
+| engineer | Performance timing and recording defects |
+| mixer | Balance and separation |
+| mastering | Delivery risks and how the sound might translate |
+| musician | Motifs, groove and phrasing |
+| listener | Attention and recall |
+
+Choose up to six distinct roles. A failed attempt counts toward the
+limit. The panel reports how many roles provided evidence, highlights
+one passage and suggests a listening check. Use `/panel results` to
+read the details locally. Use `/qc play 1` with the indicated excerpt
+number to hear it again. A new scan clears the previous panel from
+the console.
+
+The console compares comments locally. It makes no edits and sends
+no extra request to summarize the answers. Temporary copies are removed
+after each turn. Local transcripts can include paths and comments.
+The full report stays in `console/production/runs/<id>/panel.json`.
+
 ## Three drum directions in the development Codex console
 
 Run `/structure` on a project with named regions and readable MIDI.
@@ -149,8 +201,8 @@ targets. The default peak ceiling is 0 dBFS. No loudness target is assumed.
 FFmpeg measures integrated loudness when available. True peak is unmeasured.
 Use NumPy and SoundFile for file checks. Review also uses SciPy.
 
-`/qc play 1` plays a local copy of the first flagged passage. Only
-`/qc review` sends audio to Astra. It requests one review of up to three
+`/qc play 1` plays a local copy of the first flagged passage. The command
+`/qc review` sends audio to Astra for one review of up to three
 excerpts, each at most four seconds. The feedback covers those excerpts
 only. The console keeps staged recordings locally and the transcript can
 include the file path. Run another scan if the file changes.
