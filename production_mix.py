@@ -251,3 +251,11 @@ class Planner:
         if time.time() >= p.expires:
             raise ValueError('Expired proposal.')
         return p
+
+    def take_preview(self, send, proposal_id):
+        """Consume a validated proposal once. Render revisions stay in a separate session."""
+        proposal = self.validate_proposal(send, proposal_id)
+        self._pending = None
+        session = deepcopy(self._session)
+        session.clips.clear()
+        return proposal, session

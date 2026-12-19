@@ -11,8 +11,9 @@ Four generated P02 trials returned valid, correct live responses. Broader
 qualification remains open. P03 has a [generated offline investigation](../tools/focus_mix.py)
 and [replay checks](../tests/test_production_focus.py). The panel command
 remains disabled. P04 has an [offline proposal planner](../production_mix.py)
-and [validation tests](../tests/test_production_mix.py). P05 can start offline
-with a simulated preview and restoration. Live listening qualification is separate.
+and [validation tests](../tests/test_production_mix.py). P05 has an [offline reversible trial](../production_trial.py)
+and [controller tests](../tests/test_production_trial.py). The live plugin gate
+and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
 | --- | --- | --- | --- |
@@ -79,6 +80,38 @@ For P05, call `validate_proposal` with the issued ID before preview. Use
 the returned immutable setting and recheck it against the manual resolver.
 Never accept a serialized proposal as authority. Plans expire after 30 minutes
 and disappear on restart. There is no live panel command or Keep token in P04.
+
+## P05 offline check
+
+Run `python -m tools.mix_try /mixtry` in the checkout with the listening
+dependencies installed. The runner generates a two-second stereo drum and
+bass mix, diagnoses it from cache and uses a scripted P04 nomination. A
+simulated sender supplies the master and a variant with bass down 0.5 dB.
+The script exercises a tied review followed by a separate manual Keep and
+one simulated Undo. Temporary recordings are discarded at exit.
+
+`production_trial.mixtry` consumes one proposal. Its sender allows one
+baseline and one preview capture over the same measured passage. The
+controller verifies project, track, automation, revision and plugin readback.
+It measures the unmatched recordings first. Offline defaults withhold review
+and Keep if either sample peak reaches -0.1 dBFS or integrated loudness
+changes by more than 1.5 LU. These are conservative trial thresholds.
+Sample peaks do not measure true peaks.
+
+The listener callback receives a blind folder, neutral question and
+cancellation event. It must retrieve the staged pair and return raw JSON.
+The controller owns the one-use receipt and validation. Do not prepare a
+second receipt in the callback. Only a low-uncertainty preference for the
+variant suggests considering it. A valid tie or original preference still
+allows the producer to choose. Missing evidence or an invalid state blocks
+Keep. A lost Keep response consumes the token. Inspect the knob before
+taking further action.
+
+The private audition slot retains the order and replay path. There is no
+live `/mixtry` panel command. Before enabling one, verify a real mapping,
+obtain render and listening scope, and run the disposable-project gate in
+the [production spec](ASTRA-PRODUCTION.md). Preview can replace Redo history.
+Keep the original project and its saved state untouched.
 
 ## Integration checklist
 
