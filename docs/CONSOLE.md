@@ -1,5 +1,87 @@
 # Daemon Console
 
+## Personal preferences in the development Codex console
+
+Type `/taste` for help. Profiles start off. Choose a name and use it on
+every command. Names and labels are case sensitive. Use a dash instead
+of a space in a label. The text after the first `|` can contain spaces.
+
+```text
+/taste enable alex
+/taste prefer alex fills instrument=drums | Leave room at the end
+/taste reject alex fills project=demo instrument=drums | Long rolls
+/taste show alex
+/taste plan alex project=demo instrument=drums
+/taste plan alex project=demo instrument=drums | {"fills":"Play through the ending"}
+```
+
+Here `fills` is the topic. The demo plan says to avoid long rolls.
+The last command gives a different instruction for this request only.
+Use the same topic to override an earlier choice. You can narrow a
+preference with `project`, `style`, `instrument`, `task` and `context`.
+Leaving every field out applies it across that profile. The console uses
+the labels you give it. It does not read the open project to fill in gaps.
+
+To record an exception, add details after a second `|`.
+
+```text
+/taste prefer alex tone task=mix | Dry vocals | {"exceptions":[{"context":"bridge"}],"alternatives":["Room reverb"],"confidence":0.8}
+/taste plan alex task=mix context=verse
+```
+
+The dry vocal preference stays out of the plan for the bridge or when
+the section is unknown. If two instructions at the same level disagree,
+the plan flags the topic. Use the ID from `show` to change the wording
+or withdraw a decision. Corrections keep the original scope and exceptions.
+To change those, withdraw it and enter a new preference.
+
+```text
+/taste correct alex ID | Keep the last beat clear
+/taste withdraw alex ID
+/taste disable alex
+/taste export alex
+/taste remove alex ID
+/taste erase alex confirm
+```
+
+Disabling pauses planning with that profile and stops new entries.
+You can still inspect, export, withdraw or delete records. Enabling
+again restores active preferences. Withdrawal keeps the entry for
+review. Remove deletes one record. Erase deletes the named profile
+and all its records. Profile names separate records within your local
+account. Anyone with access to that account can use them.
+
+### What recurs in your songs
+
+Only add songs you own. Run `/structure` first with the instrument
+maps you want to count. Type `/taste` to see the cached project name.
+For tonal balance, first index your recording with `/refindex`.
+Use one song label for both sources and a different label for each song.
+
+```text
+/taste my-structure alex demo | Demo.rpp | Drop D
+/taste my-audio alex demo | "C:/Music/Demo.wav"
+/taste catalog alex
+```
+
+Repeating a command updates that part of the song. Tuning is optional.
+Enter it only if you know it. The catalog keeps a previously entered
+tuning when you leave it out. It lists recurring region sequences,
+intervals and distinct onsets per occupied guitar or bass track bar.
+It skips unmapped tracks and tracks with MIDI warnings. The six numbers
+for each recording are percentages of measured energy in the bands
+30 to 120, 120 to 300, 300 to 800, 800 to 2000, 2000 to 5000 and
+5000 to 12000 Hz. Use the ID from `catalog` with `remove` to delete a song
+summary. The source audio and reference index stay intact.
+
+Catalog counts, Keep and Undo never create preferences. Only explicit
+preferences enter `/taste plan`. It displays local guidance without
+changing a style, editing a song or sending anything to a model.
+Blind reviews get no profile history. The store and JSON exports live in
+`console/production/taste/`. Local console transcripts can include what
+you typed and the replies. Deleting records leaves existing transcripts
+and exported copies in place.
+
 ## Release checks in the development Codex console
 
 Use `/qc file` with the full path to a local stereo master. The scanner

@@ -14,7 +14,7 @@ ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
 SONG = {'/structure', '/flag', '/without', '/map', '/scout', '/songcheck'}
 REFERENCE = {'/refindex', '/refsearch', '/refmatch', '/reference', '/refmap', '/refplay'}
-COMMANDS = REFERENCE | SONG | {'/qc', '/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
+COMMANDS = REFERENCE | SONG | {'/taste', '/qc', '/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 
 
@@ -240,6 +240,10 @@ def handle(prompt, slots, say, cancel, send, *, arrangement_listener=None):
     parts = text.strip().split(maxsplit=1)
     cmd = parts[0].lower()
     arg = parts[1].strip() if len(parts) == 2 else ''
+    if cmd == '/taste':
+        import producer_preferences
+        say(producer_preferences.execute(arg, slots, cancel))
+        return None
     if cmd in ('/audition', '/keep', '/revert', '/hear'):
         from console_audition import handle as audition
         return audition(cmd, arg, focus, slots, say, cancel, send)

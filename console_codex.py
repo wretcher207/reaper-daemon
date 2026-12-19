@@ -302,6 +302,8 @@ def turn(argv, prompt, history, cancel, slots=None):
     failure = True
     cmd = (prompt.split() or [''])[0].lower()
     from console_listening import COMMANDS
+    if cmd == '/taste' and slots is None:
+        slots = {}  # Never forward profile commands to chat.
     local = slots is not None and cmd in COMMANDS
     try:
         if cancel.is_set():

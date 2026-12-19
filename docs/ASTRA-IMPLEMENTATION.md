@@ -21,6 +21,8 @@ P08 adds [private reference search](../reference_library.py) and
 [generated retrieval checks](../tests/test_reference_library.py).
 P09 adds [release checks](../production_qc.py) and a
 [generated detector benchmark](../tools/qc_benchmark.py).
+P10 adds [opt-in preferences](../producer_preferences.py) and descriptive
+catalog summaries in the [development console](CONSOLE.md).
 The live plugin gate and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -294,6 +296,35 @@ Separate automation items are never treated as adjacent points. This
 heuristic does not establish audible clicks or effective parameter values.
 See [project tests](../tests/test_qc_project.py) and
 [audio tests](../tests/test_production_qc.py).
+
+## P10 local planning and catalog memory
+
+Run `python -m pytest tests/test_producer_preferences.py -q -rs`. The
+recording test uses NumPy and SoundFile. The other tests run with pytest
+alone. All profiles and the reference database use temporary test paths.
+
+Use `producer_preferences.plan(producer, target=labels, request=current,
+defaults=style_defaults)` at the local planning step. Pass explicit topic
+maps for current instructions and applicable style defaults. The console
+supplies no implicit defaults. The result contains guidance by topic and
+unresolved topic names. Request instructions win, followed by matching
+project decisions, personal decisions and defaults. An exception blocks
+the decision until at least one field in that exception rules it out.
+Conflicts omit the topic. Confidence and frequency never break ties.
+A missing or disabled profile yields the baseline. Do not pass profile
+data to blind reviews or fresh workshop candidate files.
+
+Feedback and catalog records occupy separate tables in a local SQLite
+database. Corrections replace a decision in one transaction. Superseded
+records stay inactive even if their replacement is deleted. Catalog
+summaries use the last explicitly named P07 snapshot and selected P08
+descriptors after version, stamp and digest checks. The name check does
+not establish the current tab or revision. Refresh the snapshot first.
+Interval counts follow P07 note order within a bar, including chords.
+Density counts simultaneous onsets once per track. Each spectral frame
+covers about 100 ms. Duplicate audio bytes count once per profile.
+Different encodings and user labels can still represent the same song.
+No traversal of the reference collection or song history is required.
 
 ## Integration checklist
 
