@@ -25,6 +25,9 @@ P10 adds [opt-in preferences](../producer_preferences.py) and descriptive
 catalog summaries in the [development console](CONSOLE.md).
 P11 adds [local drum directions](../creative_candidates.py) with
 [offline tests](../tests/test_creative_candidates.py).
+P12 has a [simulated drum comparison](../creative_audition.py) and
+[generated controls](../tests/test_creative_audition.py). Live audition
+of the P11 directions remains disabled.
 The live plugin gate and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -355,9 +358,64 @@ the cached passage identity and the relative evaluation report path.
 Request feedback uses the evaluated score digest. It never promotes
 preferences, approves drafts or appends song history.
 
-P12 must separately verify source state, kit availability, isolation,
-the selected sheet fingerprint and approval before drafting. Keep the
-existing velocity and readback checks on the eventual write path.
+## P12 drum auditions in a simulated studio
+
+Run `python -m pytest tests/test_creative_audition.py -q -rs`. The audio
+controls use NumPy, SciPy, SoundFile and FFmpeg. The fixture makes a
+temporary P11 run. It supplies a synthetic saved chain, simulated project
+tabs and short stereo test pulses at the verified drum onsets. The
+console still stops at planning. There is no live audition command.
+
+### Offline sequence
+
+1. Construct `creative_audition.Comparison` with a completed P11 result,
+   simulated host, source tab, saved chain name and routing identity.
+   The fixture exercises the real `songplan.draft` sequence with a fake
+   sender and renderer. Each simulated write checks its expected snapshot.
+   The original project stays open. No tabs are closed or reused.
+2. Inspect `request()`. A matching budget, source snapshot and full sheet
+   fingerprints are required by `hear(approval, cancel)`. Tests supply this
+   approval explicitly. A failed or interrupted draft leaves the journal
+   in recovery_required and cannot run again. Inspect the isolated tabs.
+3. Each tab must have the requested sound and routing. Compare the complete
+   readback against the workshop's humanized events, including tick, duration,
+   mapped pitch and velocity. Check the velocity rule across all bars.
+   Capture three equal musical spans at 32 kHz with half a second of tail.
+   Reject silent or repeated samples. Randomize the initial order and keep
+   the wildcard. Match integrated loudness and verify the numbered 24-bit
+   WAV files within 0.1 LU after encoding.
+4. `review(listener, cancel)` delivers only the numbered files to the
+   scripted listener. Dispatch consumes one review even on failure.
+   `revise(index, goal)` permits one new hat pattern using build, thin or
+   hold. The first and last beats stay fixed. A matching new request
+   permits a fourth tab, one capture and one further review. Reuse the
+   two unchanged signals in their original positions. Keep the first
+   comparison intact.
+5. `select(index, reason)` rechecks audio hashes and drum readback.
+   The decision records the chosen tab and feedback. It cannot insert
+   into the source. The private trial directory holds trial.json, the
+   revised sheet when requested and a separate folder per presentation.
+   Keep the journal and position key outside any model input.
+
+### Live work still required
+
+`new_project_tab` opens an empty tab and ignores the default template.
+The four shipped drum entries specify maps. They supply no saved sound.
+`songplan.draft` can continue after a chain load fails or when a sound
+is absent. Do not rely on its final status to protect the source.
+
+Before enabling any live command, prove the project identity and
+revision inside each bridge mutation and capture, including the first
+write after opening a tab. A separate status read leaves a race if
+someone switches tabs. Verify a disposable source and a known loaded
+drum template, actual routing and tempo, MIDI timing and the captured
+transition in context. Get approval for the live budget and candidate
+fingerprints. Test failed writes, recovery and cancel with the real
+bridge. Prove the winning result by listening and recording producer
+feedback. Source insertion requires separate authorization, destination
+conflict detection, native Undo and readback. Until then the intended
+destination is the isolated draft tab. Pitched parts are outside this
+fixture.
 
 ## Integration checklist
 
