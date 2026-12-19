@@ -40,7 +40,8 @@ def excerpt(_args):
     except (OSError, ValueError, KeyError, TypeError):
         return m._text('No verified clip staged.', is_error=True)
     if BLIND:
-        meta = {'order': 'First, half a second of silence, second'}
+        meta = ({'type': 'single excerpt'} if meta.get('pair') is False else
+                {'order': 'First, half a second of silence, second'})
     result = m._text(json.dumps({'selection' if STAGED else 'archived_excerpt': meta,
                                  'note': 'Rendered recording. Never claim live playback.'}))
     result['content'].append({'type': 'audio', 'mimeType': 'audio/wav',
@@ -250,6 +251,11 @@ def _listening(prompt, cmd, slots, cancel, history):
         emit(type='audition', token='')
     # Pending trials stay inaccessible to manual Keep until the verdict passes.
     try:
+        if cmd == '/arrangement':
+            def listen(folder, request, event):
+                return exchange(command(*sys.argv[1:3], folder, blind=True), request, event)
+            return console_listening.handle(prompt, slots, answer, cancel, reaper_mcp._send,
+                                            arrangement_listener=listen)
         staged = console_listening.handle(prompt, slots, answer, cancel, reaper_mcp._send)
     finally:
         pending = None

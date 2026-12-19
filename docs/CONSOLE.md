@@ -1,5 +1,27 @@
 # Daemon Console
 
+## Musical timeline in the development Codex console
+
+`/structure` reads the project without rendering audio. It checks the
+markers, regions, tempo map and MIDI notes. Use `/structure Bass=umansky | Kit=drums`
+when those tracks and instruments match your session. Use a track GUID
+if names repeat. With no map, you get raw MIDI patterns. The report flags
+takes it can't place reliably. Reload the updated bridge for note timing.
+
+`/arrangement cached` analyzes the master excerpts already captured by
+`/scout`. It stops if the recordings are missing or the project changed.
+`/arrangement file` followed by the full path to a local mono or stereo
+master scans the file on your computer. Both options report coverage.
+Neither asks Astra to listen.
+
+Use `/arrangement review cached` for a critique of the cached excerpts.
+For a file, use `/arrangement review file` followed by its full path.
+This sends up to three excerpts of up to eight seconds each to Astra
+in one request. The console reports which ranges the listener retrieved,
+the timestamps of its observations and a suggested arrangement change.
+The console keeps staged clips locally and the transcript can contain
+the path you typed. No project edits are made.
+
 ## Optional Codex listening pilot
 
 Set `"provider": "codex"` in the local `console_config.json` and restart

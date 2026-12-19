@@ -14,7 +14,10 @@ remains disabled. P04 has an [offline proposal planner](../production_mix.py)
 and [validation tests](../tests/test_production_mix.py). P05 has an [offline reversible trial](../production_trial.py)
 and [controller tests](../tests/test_production_trial.py). P06 has a
 [generated section comparison](../tools/mix_check.py) and
-[multi-window tests](../tests/test_production_check.py). The live plugin gate
+[multi-window tests](../tests/test_production_check.py). P07 adds a
+[project map](../song_timeline.py) and [audio analysis](../timeline_audio.py)
+to the development Codex console. See [console instructions](CONSOLE.md).
+The live plugin gate
 and broader listening qualification remain open.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
@@ -142,6 +145,44 @@ global result can expose one audition tied to the final restored revision.
 Hear plays every pair in input order. Keep verifies every pair and receipt
 again before the single change. Revert discards the whole trial. The
 existing `/songcheck` remains advisory. Live `/mixcheck` is disabled.
+
+## P07 timeline checks
+
+Run the timeline and audio tests with the console and song scout suites.
+The Lua self-test exercises the timing conversion with a nonlinear fake
+clock, fractional PPQ and both loop cases. Reload the matching bridge and
+restart the development adapter before a live check. No public release
+or live model qualification is implied by the offline tests.
+
+`song_scout.begin` passes scoped item reads to `song_timeline.structure`.
+The last map lives in the process-local structure slot. Mapped pitch is
+an expected library pitch. No transposition from other plugins or pitch
+bends is inferred. Matching bars require at least three distinct attacks,
+equal relative quarter-note onsets, lengths, channels and interval sequence
+rounded to five decimal places. Drum patterns also require the same pieces.
+A bass offset measures the nearest declared drum MIDI onset within 125 ms.
+A possible semitone overlap is a mapped pair lasting at least 80 ms.
+Neither measurement establishes an audible problem.
+
+`timeline_audio.master` scans consecutive two-second blocks unless passed
+explicit bar edges in file seconds including zero and the file end. Supply
+true boundaries for pickups, tempo ramps or changing meter. Blocks are
+limited to 32 seconds. Fifty-millisecond frames estimate energy, attacks
+(over 6 dB rise above a -60 dBFS floor), quiet spans of at least two frames
+and dominant pitch classes. For each window, compare eight slices of
+spectral and rhythmic features with up to 256 preceding windows. Similar
+windows need at least half a second of activity, multiple pitch classes
+in the candidate and cosine similarity of at least 0.98. The result is
+a listening lead. Only MIDI matching identifies note-sequence repeats.
+Energy shifts of 6 dB or density shifts of two attacks per second flag
+possible transitions. These thresholds are heuristics.
+
+`timeline_audio.sampled` reuses up to three verified master captures and
+checks session state. Review selects a median-level example and contrasts
+in level, attack density and time. A single request exposes only staged
+audio through the listening tool. The reviewed duration records verified
+retrieval, which cannot prove attention. Review text is advisory and the
+alternative is requested in the summary. No returned text is executed.
 
 ## Integration checklist
 

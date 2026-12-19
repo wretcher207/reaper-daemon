@@ -311,6 +311,11 @@ project's render path after `render` clobbers it. Render settings live outside
 the undo history: no undo point, and Ctrl+Z will not revert this.
 
 ### get_items
+
+Optional `include_guids: true` adds each available media item `guid` to its
+row for cross-checking a subsequent scoped MIDI read. The item index is
+still the zero-based selector.
+
 Read-only. Track selectors as usual.
 ```json
 { "target_track_name": "Kick - stem" }
@@ -990,6 +995,20 @@ count-check failure deletes the new item. Full event reference:
 `docs/keyboard-performance.md`.
 
 ### get_midi_notes
+
+With `project_time: true`, the response adds `track.guid`, `item.guid`
+when available, `item.take_offset` (source start offset in seconds) and
+`item.loop_source`. A loop-enabled item also reports `item.single_pass`
+when the source length is available in quarter notes and the item fits
+inside the first source pass. Treat a false or missing single-pass check
+on a loop-enabled source as unresolved. No iterations are synthesized.
+
+Each returned note gains `start_seconds`, `end_seconds`, `start_qn` and
+`end_qn` in project coordinates. REAPER converts both endpoints from the
+active take before PPQ rounding, including for the optional start bar.
+The original integer PPQ fields are unchanged. Do not add the take offset
+again. Confirm both identities, item bounds, mute state and truncation
+before inferring patterns.
 
 Read the notes in a take. Read-only.
 

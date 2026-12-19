@@ -12,9 +12,9 @@ from listening_session import Session
 
 ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
-SONG = {'/flag', '/without', '/map', '/scout', '/songcheck'}
+SONG = {'/structure', '/flag', '/without', '/map', '/scout', '/songcheck'}
 REFERENCE = {'/reference', '/refmap', '/refplay'}
-COMMANDS = REFERENCE | SONG | {'/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
+COMMANDS = REFERENCE | SONG | {'/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 
 
@@ -234,7 +234,7 @@ def play(path, cancel):
             raise ValueError('Playback failed. Check the default audio device.')
 
 
-def handle(prompt, slots, say, cancel, send):
+def handle(prompt, slots, say, cancel, send, *, arrangement_listener=None):
     text, _, raw = prompt.partition('\n\n<focus>\n')
     focus = json.loads(raw.split('\n</focus>')[0]) if raw else {}
     parts = text.strip().split(maxsplit=1)
@@ -246,6 +246,9 @@ def handle(prompt, slots, say, cancel, send):
     if 'audition' in slots and cmd == '/a':
         raise ValueError('Keep or Revert the current audition first.')
     session = slots.setdefault('session', Session())
+    if cmd == '/arrangement':
+        import timeline_audio
+        return timeline_audio.handle(arg, slots, say, cancel, send, arrangement_listener)
     if cmd in REFERENCE:
         from reference_mix import handle as reference
         return reference(cmd, arg, focus, slots, say, cancel, send)

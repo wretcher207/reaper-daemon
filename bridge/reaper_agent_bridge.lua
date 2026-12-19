@@ -1126,7 +1126,7 @@ local function midi_take_for(payload)
   return take, track, track_index, item
 end
 
-local function read_midi_notes(take)
+local function read_midi_notes(take, project_time)
   local _, note_count = reaper.MIDI_CountEvts(take)
   local notes = {}
   for i = 0, (note_count or 0) - 1 do
@@ -1134,6 +1134,8 @@ local function read_midi_notes(take)
     if ok then
       notes[#notes + 1] = {
         index = i,
+        raw_start = project_time and startppq or nil,
+        raw_end = project_time and endppq or nil,
         ppq = math.floor(startppq + 0.5),
         end_ppq = math.floor(endppq + 0.5),
         pitch = pitch,
@@ -1278,7 +1280,7 @@ end
 local function command_get_midi_notes(command)
   local payload = command.payload or {}
   local take, track, track_index, item = midi_take_for(payload)
-  local notes = read_midi_notes(take)
+  local notes = read_midi_notes(take, payload.project_time == true)
 
   local wanted
   if type(payload.pitches) == "table" and #payload.pitches > 0 then
@@ -1301,11 +1303,20 @@ local function command_get_midi_notes(command)
     truncated = true
   end
 
+  if payload.project_time == true then
+    for _, note in ipairs(notes) do
+      note.start_seconds = reaper.MIDI_GetProjTimeFromPPQPos(take, note.raw_start)
+      note.end_seconds = reaper.MIDI_GetProjTimeFromPPQPos(take, note.raw_end)
+      note.start_qn = reaper.MIDI_GetProjQNFromPPQPos(take, note.raw_start)
+      note.end_qn = reaper.MIDI_GetProjQNFromPPQPos(take, note.raw_end)
+      note.raw_start, note.raw_end = nil, nil
+    end
+  end
   -- Bar numbers are the thing a producer actually reads back, and they cost one
   -- API call per note, so they are opt-out rather than always-on.
   if payload.include_bars ~= false then
     for _, note in ipairs(notes) do
-      note.bar = bar_from_time(reaper.MIDI_GetProjTimeFromPPQPos(take, note.ppq))
+      note.bar = bar_from_time(note.start_seconds or reaper.MIDI_GetProjTimeFromPPQPos(take, note.ppq))
     end
   end
 
@@ -1324,6 +1335,20 @@ local function command_get_midi_notes(command)
     notes = notes,
     velocity_summary = velocity_summary(notes),
   }
+  if payload.project_time == true then
+    data.track.guid = reaper.GetTrackGUID(track)
+    local ok, guid = reaper.GetSetMediaItemInfo_String(item, "GUID", "", false)
+    if ok then data.item.guid = guid end
+    data.item.take_offset = reaper.GetMediaItemTakeInfo_Value(take, "D_STARTOFFS")
+    data.item.loop_source = reaper.GetMediaItemInfo_Value(item, "B_LOOPSRC") == 1
+    if data.item.loop_source then
+      local length, qn = reaper.GetMediaSourceLength(reaper.GetMediaItemTake_Source(take))
+      local first = reaper.MIDI_GetPPQPosFromProjTime(take, data.item.start_seconds)
+      local last = reaper.MIDI_GetPPQPosFromProjTime(take, data.item.start_seconds + data.item.length_seconds)
+      data.item.single_pass = qn == true and first >= -0.000001
+        and last <= length * data.ppq_per_quarter + 0.000001
+    end
+  end
   if payload.include_note_names ~= false then
     data.note_names = note_name_lookup(track, notes)
   end
@@ -5305,6 +5330,10 @@ handlers.get_items = function(command)
       volume = reaper.GetMediaItemInfo_Value(item, "D_VOL"),
       selected = reaper.IsMediaItemSelected(item),
     }
+    if (command.payload or {}).include_guids == true then
+      local ok, guid = reaper.GetSetMediaItemInfo_String(item, "GUID", "", false)
+      if ok then entry.guid = guid end
+    end
     if take then
       local _, take_name = reaper.GetSetMediaItemTakeInfo_String(take, "P_NAME", "", false)
       entry.take_name = take_name

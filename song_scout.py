@@ -86,21 +86,36 @@ def label(row):
     return f"{row['start']:.2f}s{bar}" + ''.join(' / '+s for s in row['cues'])
 
 
-def begin(send, focus, session, say, cancel):
+def begin(send, focus, session, say, cancel, *, structure_arg=None):
     ctx = listening.context(send)
     if focus and focus['project_name'] != ctx['project_name']:
         raise ValueError('Project changed.')
     session.sync(send, ctx)
-    items = []
+    items, indexed = [], []
     for track in ctx['tracks']:
         if cancel.is_set():
             raise ValueError('Cancelled.')
         if track['item_count'] and not track.get('muted'):
-            result = send('get_items', {'target_track_guid': track['guid']})
+            payload = dict(target_track_guid=track['guid'])
+            if structure_arg is not None:
+                payload['include_guids'] = True
+            result = send('get_items', payload)
             if not result.get('ok'):
                 raise ValueError('Could not read the arrangement.')
-            items.extend(result['data']['items'])
+            rows = result['data']['items']
+            if structure_arg is not None:
+                if len(rows) != track['item_count']:
+                    raise ValueError('Item count changed.')
+                indexed.extend((track, row) for row in rows)
+            items.extend(rows)
     tempo = send('get_tempo_markers', {}).get('data') or {}
+    if structure_arg is not None:
+        import song_timeline
+        if not tempo or tempo.get('count') != len(tempo.get('markers', [])):
+            raise ValueError('Incomplete tempo map.')
+        report = song_timeline.structure(send, ctx, indexed, tempo, structure_arg, cancel)
+        session.sync(send, listening.context(send), continuing=True)
+        return ctx, report
     meter = tempo.get('at_start') if tempo.get('count') == 0 else None
     song = plan(items, ctx['markers']+ctx['regions'], meter)
     session.sync(send, listening.context(send), continuing=True)
@@ -113,6 +128,30 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
     if 'audition' in slots:
         raise ValueError('Keep or Revert the current audition first.')
     session = slots['session']
+    if cmd == '/structure':
+        import song_timeline
+        slots.pop('structure', None)
+        _, report = begin(send, focus, session, say, cancel, structure_arg=arg)
+        if not cancel.is_set():
+            slots['structure'] = report
+            say(song_timeline.summary(report))
+            cues = sorted(report['markers']+report['regions'], key=lambda cue: cue['start'])
+            if cues:
+                say('Cues in seconds, ' + ', '.join(f"{cue['start']:g} {cue['name']}" for cue in cues[:8])+'.')
+            tempo = report['tempo']
+            if tempo.get('at_start'):
+                base = tempo['at_start']
+                say(f"Starts at {base['bpm']:g} BPM in {base['numerator']}/{base['denominator']}. "
+                    f"Found {tempo['count']} tempo or meter markers.")
+            if report['midi_offsets']:
+                hit = report['midi_offsets'][0]
+                delta = hit['bass_minus_nearest_drum_ms']
+                say(f"At {hit['bass_start']:.3f}s the bass MIDI starts {abs(delta):g} ms "
+                    f"{'after' if delta >= 0 else 'before'} the nearest drum note.")
+            if report['possible_semitone_overlaps']:
+                hit = report['possible_semitone_overlaps'][0]
+                say(f"At {hit['start']:.3f}s two mapped pitches overlap a semitone apart.")
+        return
     ctx, song = begin(send, focus, session, say, cancel)
     rows = song['windows']
     if cmd == '/flag':
@@ -131,12 +170,13 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
     chosen = mix.targets(ctx, None)
     if focus and [t['guid'] for t in chosen] != [t['guid'] for t in focus.get('selected_tracks', [])]:
         raise ValueError('Track selection changed.')
-    stats = []
+    stats, masters = [], []
     for i, row in enumerate(rows):
         if cancel.is_set():
             raise ValueError('Cancelled.')
         clip = listening.capture(at(send,row,ctx), None, False, None, say, cancel,
                                  session=session, continuing=True, reuse=True)
+        masters.append(clip)
         data, _ = mix.analyze(clip)
         stats.append(dict(index=i, **row, lufs=data['lufs_i'], mono_loss=data['mono_loss_db'],
                           bands=data['band_rms_dbfs']))
@@ -146,6 +186,8 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
         else:
             folder = child
     session.sync(send, listening.context(send), continuing=True)
+    slots['survey_windows'] = (session.state, [dict(start=c['spec']['start_seconds'],
+                               seconds=c['spec']['duration_seconds']) for c in masters], song['end'])
     from production_review import declare
     declare(folder, len(rows))
     (folder / 'survey.json').write_text(json.dumps(dict(song=song, measurements=stats),
