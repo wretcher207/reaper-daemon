@@ -10,7 +10,9 @@ into the development adapter. P02 has an [offline benchmark and scoring guide](A
 Four generated P02 trials returned valid, correct live responses. Broader
 qualification remains open. P03 has a [generated offline investigation](../tools/focus_mix.py)
 and [replay checks](../tests/test_production_focus.py). The panel command
-remains disabled. P04 can start with offline proposal validation.
+remains disabled. P04 has an [offline proposal planner](../production_mix.py)
+and [validation tests](../tests/test_production_mix.py). P05 can start offline
+with a simulated preview and restoration. Live listening qualification is separate.
 
 | ID | Requires | Deliverable | Existing regression tests under tests/ |
 | --- | --- | --- | --- |
@@ -49,6 +51,34 @@ P00 is a local Python change with no new panel command, model request, REAPER ca
 3. Implement `production_evidence.record_pair` taking the private run directory, ordered source descriptors, existing pair result and staged folder. Store relative artifact identifiers under approved roots. Do not include the variant key in staged metadata. Require new IDs and atomic writes. `load_verified` rejects changed content and incompatible schemas. `map_time` uses integer frame boundaries. Return the actual original source ID after permutation.
 4. Cover 44.1 kHz, 48 kHz, identical pairs, reordered halves, nonzero reference starts, absent files, hash mismatch, silent controls and a malicious relative path. Keep parser and time tests independent of the optional DSP stack. Assert loading performs no subprocess or bridge work. Test with a copy of the manifest that lacks any private mapping to prove the blind presentation remains usable.
 5. Demonstrate offline report and playback-file resolution in a test. Integrate only behind an explicit offline call in P00. Connect production traffic in P01 after privacy and compatibility checks. Leave private audio untracked.
+
+## P04 offline check
+
+Run `python -m tools.mix_plan /mixplan` from the checkout. This fixture uses the
+generated P03 session, a simulated EQ and a scripted answer. Expect a proposed
+change from 0.0 to -0.5 dB on the synthetic bass at 12 to 14 seconds. The
+exercise tests proposal handling only. No audio changes or model calls occur.
+
+Construct `Planner(session, report, mappings)` at diagnosis completion using
+trusted in-process data. The planner freezes that session and checks the
+cached recordings, media, project revision, routing and measured range.
+Supply only locally verified `Gain` mappings with exact plugin and track
+identities. The fixture is currently the only mapping source. A future live
+adapter must verify actual plugin identities and control semantics, including
+band frequency and enabled state, before supplying mappings.
+
+`plan` takes the diagnosis ID, goal, maximum displayed change (up to 1.5 dB)
+and a nomination callback. It offers up to eight choices from the shared
+audition scan. Each direction uses the smallest distinct verified step.
+The callback receives JSON with names and measurements. Keep it local until
+external use is authorized. A selection must cite the affected source.
+No suitable control or an abstention returns `None`. A bad answer or stale
+state raises an error. Starting a new plan retires the previous proposal.
+
+For P05, call `validate_proposal` with the issued ID before preview. Use
+the returned immutable setting and recheck it against the manual resolver.
+Never accept a serialized proposal as authority. Plans expire after 30 minutes
+and disappear on restart. There is no live panel command or Keep token in P04.
 
 ## Integration checklist
 

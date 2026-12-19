@@ -30,12 +30,12 @@ class Snapshot:
         return dict(ok=True, data=data)
 
 
-def fixture(folder):
+def fixture(folder, *, send=None):
     import numpy as np
     import soundfile as sf
     from tools.listening_test import loudness
     folder.mkdir(parents=True)
-    send, session = Snapshot(), Session()
+    send, session = send or Snapshot(), Session()
     ctx = focus.mix.listening.context(send)
     session.sync(send, ctx)
     rate = 48000

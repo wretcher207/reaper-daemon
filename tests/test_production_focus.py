@@ -143,3 +143,18 @@ def test_missing_retrieval_blocks_report(scene, tmp_path):
     with pytest.raises(ValueError, match='retrieved'):
         focus.investigate(*scene, tmp_path/'failed', listener=lambda *_: '{}')
     assert not (tmp_path/'failed').exists()
+
+
+def test_generated_diagnosis_to_read_only_plan(tmp_path, monkeypatch):
+    from tools.mix_plan import Controls, Planner, scripted
+
+    monkeypatch.setattr(focus.mix.listening, 'ROOT', tmp_path/'staged')
+    send, session = focus_mix.fixture(tmp_path/'scene', send=Controls())
+    path, _ = focus.investigate(send, session, tmp_path/'result')
+    report = json.loads(path.read_bytes())
+    planner = Planner(session, report, [send.mapping()])
+    proposal = planner.plan(send, report['run_id'], 'Clarify drum attacks', .75, scripted)
+    assert proposal.setting.proposed == '-0.5 dB'
+    assert proposal.evidence_ids == (report['sources'][2]['source_id'],)
+    assert set(send.calls) == {'get_context', 'get_mix_snapshot', 'get_track_routing',
+                               'get_fx_parameters', 'get_fx_param_automation'}
