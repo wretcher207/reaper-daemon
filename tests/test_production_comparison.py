@@ -112,3 +112,58 @@ def test_no_preference_can_follow_a_difference(tmp_path, monkeypatch):
     result, _ = comparison.run(sources, 'balance', threading.Event(), listen)
     assert 'No preference' in result.text
     assert result.results[0]['metric_agrees'] is True
+
+
+def test_target_tie_can_have_equal_merit(tmp_path, monkeypatch):
+    sources = staged(tmp_path, monkeypatch)
+
+    def listen(folder, request, cancel):
+        body = json.loads(reviewer(folder, request, cancel))
+        row = body['results'][0]
+        if 'reason' in row:
+            row.update(outcome='no_preference', reason='Different brightness but equal definition.')
+        return json.dumps(body)
+
+    verdict, receipts = comparison.run(sources, 'guitar', threading.Event(), listen)
+    row, = verdict.results
+    assert len(receipts) == 3 and row['choice'] == 'tie'
+    assert row['outcome'] == 'no_preference' and row['detection']['guitar'] == 'tie'
+    assert 'No preference' in verdict.text
+
+
+def test_detected_difference_cannot_be_called_identical(tmp_path, monkeypatch):
+    sources = staged(tmp_path, monkeypatch)
+
+    def listen(folder, request, cancel):
+        body = json.loads(reviewer(folder, request, cancel, choices=('first',)))
+        row = body['results'][0]
+        if 'reason' in row:
+            row.update(choice='tie', outcome='no_difference')
+        return json.dumps(body)
+
+    with pytest.raises(review.ReviewError, match='Tie conflicts'):
+        comparison.run(sources, 'guitar', threading.Event(), listen)
+
+
+@pytest.mark.parametrize('stage,field,limit', [
+    ('evaluate', 'evaluation', 400), ('prefer', 'reason', 300),
+    ('detect', 'detail', 300), ('evaluate', 'detail', 300), ('prefer', 'detail', 300)])
+def test_schema_and_validator_limits(tmp_path, monkeypatch, stage, field, limit):
+    sources = staged(tmp_path, monkeypatch)
+    folder = sources[0].directory
+    schema = comparison._schema(stage)
+    (folder/'answer-schema.json').write_text(json.dumps(schema))
+    fields = schema['properties']['results']['items']['properties']
+    body = json.loads(reviewer(folder, '', threading.Event()))
+    target = body['results'][0]
+    if field == 'detail':
+        fields = fields['observations']['items']['properties']
+        target = target['observations'][0]
+    assert fields[field]['maxLength'] == limit
+    for length in (limit-99, limit):
+        target[field] = 'a'*length
+        comparison._validate(stage, json.dumps(body), sources)
+    for bad in ('a'*(limit+1), '', 'I applied the edit.', 'a\nb'):
+        target[field] = bad
+        with pytest.raises(review.ReviewError):
+            comparison._validate(stage, json.dumps(body), sources)

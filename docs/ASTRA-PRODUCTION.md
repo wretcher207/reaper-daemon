@@ -133,7 +133,11 @@ the next prompt. The evaluation sees measurements and detection. The
 preference also sees the evaluation and the priority. The controller
 retains per-stage observations and uncertainty for each trial window.
 It rejects a claimed difference on identical PCM and a winner after a
-detection tie. Keep stays manual. Version 2 records remain historical.
+detection tie. A preference tie can mean equal merit even when detection
+tied on the specific cue. A claim of no difference requires a detection
+tie. Independent review schemas limit observation details and preference
+reasons to 300 characters and evaluations to 400. Local validation rejects
+longer replies without truncation. Keep stays manual. Version 2 records remain historical.
 Archived single-question benchmarks retain their version checks.
 
 Run [adapter tests](../tests/test_console_codex.py) for process failure,

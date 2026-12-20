@@ -8,6 +8,9 @@ import production_review as review
 from production_review import _index, _keys, _parse, _require, _text
 
 STAGES = ('detect', 'evaluate', 'prefer')
+DETAIL_LIMIT = 300
+EVALUATION_LIMIT = 400
+REASON_LIMIT = 300
 # Keep the archived six-question v2 schema unchanged.
 CUES = dict(review.CUES, guitar='more distinct guitar notes in the full mix',
             drums='more pronounced drum attacks in the full mix')
@@ -72,17 +75,18 @@ def measure(source):
 
 def _schema(stage):
     schema = review.blind_schema()
-    if stage == 'detect':
-        return schema
     result = schema['properties']['results']['items']
     fields = result['properties']
+    fields['observations']['items']['properties']['detail'].update(minLength=1, maxLength=DETAIL_LIMIT)
+    if stage == 'detect':
+        return schema
     if stage == 'evaluate':
         del fields['choice']
-        fields['evaluation'] = dict(type='string')
+        fields['evaluation'] = dict(type='string', minLength=1, maxLength=EVALUATION_LIMIT)
     else:
         fields['outcome'] = dict(type='string', enum=[
             'preferred', 'no_preference', 'no_difference', 'inconclusive'])
-        fields['reason'] = dict(type='string')
+        fields['reason'] = dict(type='string', minLength=1, maxLength=REASON_LIMIT)
     result['required'] = list(fields)
     schema['properties']['schema_version']['enum'] = [3]
     return schema
@@ -99,14 +103,17 @@ def _prompt(stage, sources, focus, evidence):
             if stage == 'evaluate' else
             f"Which passage do you prefer for {review.FOCUS[focus]}? Explain in reason. "
             "Only prefer first or second with outcome preferred if the initial listener detected "
-            "a difference. Otherwise choose tie. Use no_preference for equal merit despite a "
-            "difference, no_difference for no audible difference or inconclusive for uncertainty. "
+            "a difference. For a winner use outcome preferred. After a detection tie you must "
+            "choose tie. For any tie use no_preference if neither mix wins, even if the "
+            "target cue was indistinguishable. Use no_difference only when detection tied "
+            "and you hear no difference at all. Use inconclusive if uncertain. "
             "Never choose a winner just because a number is higher or lower.")
     return (f"{task} Call listen_excerpt separately for each source_index 0 through {len(sources)-1}. "
             f"Independently shuffled pairs, half lengths {[s.duration for s in sources]} seconds. "
             "Return JSON schema_version 3 with one result per index. Include uncertainty and "
             "two or three timed observations covering both halves, times relative to each half. "
-            "Text fields at most 300 characters each. If audio is unavailable use empty observations. "
+            "Aim for under 200 characters per text field. Respect each schema limit. "
+            "If audio is unavailable use empty observations. "
             "Never claim edits. Measurements compare 30-150 Hz, 200-400 Hz and 4-12 kHz to 400-2000 Hz. "
             "Presence compares 2-4 kHz to 400-2000 Hz. These are full-mix readings. "
             "Neither presence nor crest factor isolates a guitar or drum. "
@@ -134,7 +141,8 @@ def _validate(stage, raw, sources):
             if 'enum' in spec:
                 _require(row[name] in spec['enum'])
         review.validate_observations(row['observations'], sources[i])
-        _text(row['evaluation'] if stage == 'evaluate' else row['reason'])
+        field = 'evaluation' if stage == 'evaluate' else 'reason'
+        _text(row[field], fields[field]['maxLength'])
         if stage == 'prefer':
             _require(row['choice'] != 'unavailable')
         indexed[i] = row
@@ -161,8 +169,10 @@ def _combine(cue, evidence, vote):
     if winner != 'tie':
         _require(heard != 'tie' and outcome == 'preferred', 'Unsupported preference. No verdict.')
     else:
-        _require(outcome == 'inconclusive' or
-                 outcome == ('no_difference' if heard == 'tie' else 'no_preference'))
+        # The cue can be indistinguishable even when the mixes differ in other ways.
+        _require(outcome in ('inconclusive', 'no_preference') or
+                 (heard == 'tie' and outcome == 'no_difference'),
+                 'Tie conflicts with the detected difference. No verdict.')
     metric = METRIC[cue]
     a, b = measured['first'][metric], measured['second'][metric]
     delta = None if a is None or b is None else round(a-b, 4)

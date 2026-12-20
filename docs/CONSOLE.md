@@ -449,8 +449,9 @@ The report shows the first reading minus the second. For bass, a negative
 value means the first passage has less bass relative to the mids. A
 discrepancy is a reason to listen again. A small numerical difference can
 be inaudible. **No audible difference** refers to the requested cue.
-**No preference** means Astra heard a difference and found no winner.
-**Inconclusive** means the evidence was unclear.
+**No preference** means neither mix wins. Astra can hear a difference in
+guitar brightness and still find the notes equally clear. **Inconclusive**
+means the evidence was unclear. A detection tie cannot produce a winner.
 
 A missing recording, invalid result or cancellation stops the sequence.
 The panel withholds Keep and never retries automatically. You decide
