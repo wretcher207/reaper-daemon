@@ -106,8 +106,8 @@ jobs:
           skills/guitar-apparatus
           skills/composing-workflow
           tests
-      - name: install pytest
-        run: python -m pip install --quiet pytest
+      - name: Install pytest and NumPy for blind comparison measurements
+        run: python -m pip install --quiet pytest numpy
       - name: Root, drum, guitar and composing tests
         run: python -m pytest tests skills/drum-apparatus/tests skills/composing-workflow/tests skills/guitar-apparatus/tests skills/keys-apparatus/tests -q
 
