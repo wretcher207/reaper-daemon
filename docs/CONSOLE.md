@@ -469,9 +469,12 @@ Append an optional fifth field to set the priority for either command.
 | `treble` | Which sounds brighter? | 4 to 12 kHz relative to 400 to 2,000 Hz |
 | `space` | Which sounds wider? | Side power relative to total power |
 | `punch` | Which has sharper attacks? | Peak level relative to RMS |
+| `guitar` | Where are the guitar notes more distinct? | 2 to 4 kHz relative to 400 to 2,000 Hz |
+| `drums` | Which has more pronounced drum attacks? | Peak level relative to RMS |
 | `dynamics` | Which has more contrast? | Spread of short-term RMS levels |
 
-These numbers are clues. A larger peak relative to RMS, for example,
+These numbers describe the whole mix. Other instruments can change them too.
+A larger peak relative to RMS, for example,
 doesn't establish that the drums sound punchier.
 
 ### Audition one gain change

@@ -95,7 +95,7 @@ def test_tie_and_priority(tmp_path, monkeypatch, focus):
         return reviewer(folder, request, cancel)
     result, _ = comparison.run(sources, focus, threading.Event(), listen)
     assert len(prompts) == 3
-    assert review.CUES[comparison.TARGET[focus]] in prompts[0]
+    assert comparison.CUES[comparison.TARGET[focus]] in prompts[0]
     assert review.FOCUS[focus] in prompts[2]
     assert result.results[0]['outcome'] == 'no_difference'
     assert result.results[0]['measured']['identical']

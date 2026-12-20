@@ -159,6 +159,8 @@ FOCUS = {
     "space": "stereo separation with a solid center",
     "mids": "midrange clarity without losing body",
     "treble": "high-end detail without harshness",
+    "guitar": "guitar definition without harshness or loss of body",
+    "drums": "drum punch without overpowering the other instruments",
     "dynamics": "dynamic contrast without losing quiet details",
 }
 
