@@ -451,6 +451,15 @@ def test_compare_tracks_refuses_any_unverified_capture(monkeypatch):
 def test_analyze_track_wraps_payload_and_records_panel_handoff(
     root, monkeypatch, tmp_path
 ):
+    # Windows can give both writes the same timestamp.
+    instant = reaper_mcp.datetime.now(reaper_mcp.timezone.utc)
+
+    class FrozenClock(reaper_mcp.datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls.fromtimestamp(instant.timestamp(), tz)
+
+    monkeypatch.setattr(reaper_mcp, "datetime", FrozenClock)
     payload = {"track": {"name": "Kick"},
                "capture": {"scope": "isolated_track", "isolation_verified": True},
                "audio": {"rms_db": -12.0, "silence_fraction": 0.0}}

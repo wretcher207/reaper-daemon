@@ -1,5 +1,253 @@
 # Daemon Console
 
+## Review a passage from several perspectives
+
+In the development Codex console, scan a stereo master and check the
+passages before sending anything to Astra.
+
+```text
+/qc file "C:/Music/Master.wav"
+/panel qc
+/qc play 1
+```
+
+These commands stay local. The scan needs at least one playable finding.
+`/panel qc` lists the timing and total audio per reviewer. The panel uses
+up to three excerpts of up to four seconds each. To send those excerpts
+for two reviews, type the following command.
+
+```text
+/panel qc review 2
+```
+
+The producer considers pacing. The listener describes what holds their
+attention. Each gets a fresh copy of the same recordings in a separate
+turn. Neither sees the other answer, your chat history, filenames or
+the scanner's findings. Both use the same model, so they can share the
+same blind spots.
+
+To choose the roles yourself, give the exact number of turns followed
+by the names. Each review command starts a new set of turns. For example,
+`/panel qc review 2 engineer mixer` sends the excerpts twice. You can
+request a single perspective with `/panel qc review 1 listener`.
+
+| Role | What to listen for |
+| --- | --- |
+| producer | Pacing and changes in energy |
+| engineer | Performance timing and recording defects |
+| mixer | Balance and separation |
+| mastering | Delivery risks and how the sound might translate |
+| musician | Motifs, groove and phrasing |
+| listener | Attention and recall |
+
+Choose up to six distinct roles. A failed attempt counts toward the
+limit. The panel reports how many roles provided evidence, highlights
+one passage and suggests a listening check. Use `/panel results` to
+read the details locally. Use `/qc play 1` with the indicated excerpt
+number to hear it again. A new scan clears the previous panel from
+the console.
+
+The console compares comments locally. It makes no edits and sends
+no extra request to summarize the answers. Temporary copies are removed
+after each turn. Local transcripts can include paths and comments.
+The full report stays in `console/production/runs/<id>/panel.json`.
+
+## Three drum directions in the development Codex console
+
+Run `/structure` on a project with named regions and readable MIDI.
+Use the track mappings for your instruments when available. Type
+`/directions` to see the cached project name and up to eight region names.
+Refresh the snapshot after changing projects or editing the passage.
+
+```text
+/structure
+/directions
+/directions Demo.rpp | Verse | 4 | drums=monarch-drums | build | hit | rest
+```
+
+This asks for four bars based on the Verse in Demo.rpp. Start with a
+single kick, build by doubling the hat rate halfway through and leave
+the last beat empty. Replace the project and region with the exact names
+from your snapshot. The new phrase can be a different length from the region.
+
+| Field | Choices |
+| --- | --- |
+| Length | 2 to 16 whole bars |
+| Instrument | One mapped drum instrument, such as `drums=monarch-drums` |
+| Brief | `build` doubles the hat rate, `thin` halves it, `hold` keeps quarter notes |
+| First beat | `hit` for a kick alone or `rest` for silence |
+| Last beat | `hit` for a kick alone or `rest` for silence |
+
+The planner supports steady 4/4 at 40 to 320 whole BPM. It counts where
+MIDI notes start across the region. Unmapped tracks may include
+keyswitches. Check the warnings from `/structure` before relying on the result.
+
+**Continuation** follows the passage's activity and offbeat emphasis.
+**Contrast** moves the snare to beat three and changes the kick density.
+**Wildcard** carries a repeating kick pattern across the bar line.
+Each plan shows the first two bars. Every character covers a sixteenth
+note. An X marks a hit and a dot marks a rest. The short ID identifies
+the score. No MIDI, audio, or REAPER edits are created.
+
+To comment on a plan in the latest set, use its name and give a reason.
+
+```text
+/directions feedback wildcard revise new | Give the ending more room
+```
+
+Choose `continuation`, `contrast` or `wildcard`, then `use`, `revise` or
+`reject`, then `familiar`, `new` or `unsure`. Even `use` records feedback
+only. A new structure scan or planning request clears the previous
+feedback target. Plans and comments stay in `console/production/directions/`.
+The console also keeps a local transcript. These commands make no model calls.
+
+## Personal preferences in the development Codex console
+
+Type `/taste` for help. Profiles start off. Choose a name and use it on
+every command. Names and labels are case sensitive. Use a dash instead
+of a space in a label. The text after the first `|` can contain spaces.
+
+```text
+/taste enable alex
+/taste prefer alex fills instrument=drums | Leave room at the end
+/taste reject alex fills project=demo instrument=drums | Long rolls
+/taste show alex
+/taste plan alex project=demo instrument=drums
+/taste plan alex project=demo instrument=drums | {"fills":"Play through the ending"}
+```
+
+Here `fills` is the topic. The demo plan says to avoid long rolls.
+The last command gives a different instruction for this request only.
+Use the same topic to override an earlier choice. You can narrow a
+preference with `project`, `style`, `instrument`, `task` and `context`.
+Leaving every field out applies it across that profile. The console uses
+the labels you give it. It does not read the open project to fill in gaps.
+
+To record an exception, add details after a second `|`.
+
+```text
+/taste prefer alex tone task=mix | Dry vocals | {"exceptions":[{"context":"bridge"}],"alternatives":["Room reverb"],"confidence":0.8}
+/taste plan alex task=mix context=verse
+```
+
+The dry vocal preference stays out of the plan for the bridge or when
+the section is unknown. If two instructions at the same level disagree,
+the plan flags the topic. Use the ID from `show` to change the wording
+or withdraw a decision. Corrections keep the original scope and exceptions.
+To change those, withdraw it and enter a new preference.
+
+```text
+/taste correct alex ID | Keep the last beat clear
+/taste withdraw alex ID
+/taste disable alex
+/taste export alex
+/taste remove alex ID
+/taste erase alex confirm
+```
+
+Disabling pauses planning with that profile and stops new entries.
+You can still inspect, export, withdraw or delete records. Enabling
+again restores active preferences. Withdrawal keeps the entry for
+review. Remove deletes one record. Erase deletes the named profile
+and all its records. Profile names separate records within your local
+account. Anyone with access to that account can use them.
+
+### What recurs in your songs
+
+Only add songs you own. Run `/structure` first with the instrument
+maps you want to count. Type `/taste` to see the cached project name.
+For tonal balance, first index your recording with `/refindex`.
+Use one song label for both sources and a different label for each song.
+
+```text
+/taste my-structure alex demo | Demo.rpp | Drop D
+/taste my-audio alex demo | "C:/Music/Demo.wav"
+/taste catalog alex
+```
+
+Repeating a command updates that part of the song. Tuning is optional.
+Enter it only if you know it. The catalog keeps a previously entered
+tuning when you leave it out. It lists recurring region sequences,
+intervals and distinct onsets per occupied guitar or bass track bar.
+It skips unmapped tracks and tracks with MIDI warnings. The six numbers
+for each recording are percentages of measured energy in the bands
+30 to 120, 120 to 300, 300 to 800, 800 to 2000, 2000 to 5000 and
+5000 to 12000 Hz. Use the ID from `catalog` with `remove` to delete a song
+summary. The source audio and reference index stay intact.
+
+Catalog counts, Keep and Undo never create preferences. Only explicit
+preferences enter `/taste plan`. It displays local guidance without
+changing a style, editing a song or sending anything to a model.
+Blind reviews get no profile history. The store and JSON exports live in
+`console/production/taste/`. Local console transcripts can include what
+you typed and the replies. Deleting records leaves existing transcripts
+and exported copies in place.
+
+## Release checks in the development Codex console
+
+Use `/qc file` with the full path to a local stereo master. The scanner
+reads the file on your computer. It saves a private report under
+`console/production/qc/` and lists up to three passages to check.
+
+```text
+/qc file "C:/Music/Master.wav"
+/qc file "C:/Music/Master.wav" | {"peak_dbfs":-1,"lufs":-14,"tolerance_lu":1}
+/qc play 1
+/qc review
+```
+
+The second example sets your own sample peak and integrated loudness
+targets. The default peak ceiling is 0 dBFS. No loudness target is assumed.
+FFmpeg measures integrated loudness when available. True peak is unmeasured.
+Use NumPy and SoundFile for file checks. Review also uses SciPy.
+
+`/qc play 1` plays a local copy of the first flagged passage. The command
+`/qc review` sends audio to Astra for one review of up to three
+excerpts, each at most four seconds. The feedback covers those excerpts
+only. The console keeps staged recordings locally and the transcript can
+include the file path. Run another scan if the file changes.
+
+For a project check, stop playback and name one track or one FX control.
+
+```text
+/qc midi Kit=drums
+/qc midi Bass=umansky
+/qc automation Bass | EQ | Output Gain
+```
+
+Use your exact track and plugin names or their GUIDs, and the exact
+parameter name. MIDI timing requires the updated bridge. The drum check
+looks for repeated velocities. Instrument maps identify keyswitches and
+notes outside the mapped range. The automation check reads existing
+envelope points. No command here adds markers, changes notes or renders
+the project.
+
+Listen before making changes. A planned pause can trigger a silence flag,
+a hard hit can look like a click, and a deliberate switch can cause an
+abrupt automation change.
+
+## Musical timeline in the development Codex console
+
+`/structure` reads the project without rendering audio. It checks the
+markers, regions, tempo map and MIDI notes. Use `/structure Bass=umansky | Kit=drums`
+when those tracks and instruments match your session. Use a track GUID
+if names repeat. With no map, you get raw MIDI patterns. The report flags
+takes it can't place reliably. Reload the updated bridge for note timing.
+
+`/arrangement cached` analyzes the master excerpts already captured by
+`/scout`. It stops if the recordings are missing or the project changed.
+`/arrangement file` followed by the full path to a local mono or stereo
+master scans the file on your computer. Both options report coverage.
+Neither asks Astra to listen.
+
+Use `/arrangement review cached` for a critique of the cached excerpts.
+For a file, use `/arrangement review file` followed by its full path.
+This sends up to three excerpts of up to eight seconds each to Astra
+in one request. The console reports which ranges the listener retrieved,
+the timestamps of its observations and a suggested arrangement change.
+The console keeps staged clips locally and the transcript can contain
+the path you typed. No project edits are made.
+
 ## Optional Codex listening pilot
 
 Set `"provider": "codex"` in the local `console_config.json` and restart
@@ -14,6 +262,66 @@ exchanges in memory until restart. The panel still writes local transcripts.
 Codex CLI does not supply a dollar total, so the Claude dollar limits cannot
 cap Codex use. The model can inspect the project and hear a staged recording.
 Only explicit panel commands can request selection renders.
+
+In the development checkout, the panel waits for the complete listening
+response and checks that Astra retrieved every requested clip. A blind
+comparison needs observations from both halves with times inside each
+passage. If a clip is missing or the response fails validation, the panel
+withholds the verdict and won't offer Keep for that trial. It won't retry
+the request automatically.
+
+After pressing Stop, let the current request finish closing before sending
+another one. A render already in progress can still finish. You can use the
+normal playback controls to judge a comparison yourself. A retrieval check
+can't tell you whether Astra heard a difference accurately.
+
+### Search a private reference library
+
+The development Codex console can search local stereo files without
+rendering the project or sending audio to Astra. Add one file or folder
+at a time. A folder scan includes only the audio files directly inside it.
+The optional label after the pipe describes the recording.
+
+```text
+/refindex "C:/Music/References"
+/refindex "C:/Music/References/Track.wav" | chorus
+/refsearch overall | cached
+/refsearch low-end | "C:/Music/My Mix.wav" | 42 | 6
+/refmatch 2
+/refplay 1
+```
+
+The file example searches six seconds starting at 42 seconds. Omit both
+numbers to use the first eight seconds or the available length. A cached
+search needs a verified master recording for the current selection.
+It stops if the cache is empty or stale.
+
+| Search | What it compares |
+| --- | --- |
+| `overall` | Rhythm, pitch sequence, tone and style cues |
+| `low-end` | Relative energy at 30 to 120 Hz and 120 to 300 Hz |
+| `punch` | Short-term peaks and rises in energy |
+| `tone` | Relative energy in six frequency bands |
+| `melody` | Pitch patterns allowing a consistent key shift |
+| `density` | Active time, accent rate and sustain |
+
+Search returns up to three recordings and the start time of each match.
+The scores describe the full mix. Other instruments can affect a bass
+or guitar comparison. A weak overall fit stays marked for contrast even
+when the requested feature scores highly. Unclear pitch can exclude a
+recording from melody search.
+
+`/refmatch 2` prepares the second result at matched loudness. The prepared
+pair becomes pair 1 for `/refplay 1`. You hear your passage first, half
+a second of silence, then the reference. The local report keeps original
+levels separate from the matched measurements.
+
+Use stereo files at 32 to 192 kHz, one second to 30 minutes long. Run
+`/refindex` again after changing or moving a file. Identical copies share
+measurements. The index stores local paths, labels and audio features
+under `console/production/references/`. Source files stay in place.
+Local transcripts can include paths, and matched pairs stay in
+`console/listening/`.
 
 ### Compare a reference mix
 
@@ -38,27 +346,35 @@ stereo file that SoundFile can read, such as WAV or FLAC at 32 to 192 kHz.
   Use 2 or 3 for later pairs. The project plays first, then half a second
   of silence, then the reference. Replay needs no render or model call.
 
-Auto scans up to a 30-minute file locally, comparing rests, attacks and
-rhythmic repetition at half-second intervals. It favors the best available
+Auto checks up to 30 minutes of audio at half-second intervals using
+the same four cues you see in the panel. It favors the best available
 tier, then separate windows within that tier. A reference passage can repeat
 if it fits better. Use an exact timestamp to choose a passage yourself.
 
-Both modes report **rhythm similarity** out of 100. The score describes
-how the playing lines up in broad terms. Two performances can score highly
-and still differ in melody, instrumentation or guitar tone.
+Both modes score each passage out of 100.
+
+- **Rhythm (45%)** compares accent density, rapid bursts, gaps and pulse
+  repetition using 20 ms energy measurements.
+- **Melody (20%)** compares pitch patterns every 100 ms, allowing one
+  consistent key shift between clips. Chords and backing parts count too.
+- **Instrumentation (20%)** compares the balance across six frequency bands.
+  EQ can change this score even when the instruments stay the same.
+- **Genre compatibility (15%)** estimates stylistic overlap from low and high
+  attack rates, sustain and how often pitches stand out in the mix.
+
+These estimates come from the stereo masters. You can't identify individual
+instruments or assign a genre from them.
 
 | Score | How to use the pair |
 | --- | --- |
-| 80 to 100 | Strong rhythmic match. Check the arrangement by ear. |
+| 80 to 100 | Strong match. Check the arrangement by ear. |
 | 55 to 79 | Usable for a limited comparison. Listen for the flagged difference. |
 | 0 to 54 | Weak. Use for contrast only. Try another passage before changing the mix. |
 
-The panel measures the stereo energy every 20 ms. The score weighs accent
-density (30%), bursts of accents up to 120 ms apart (25%), gaps and sustain
-(20%) and pulse repetition (25%). These are heuristic weights. A 75 means
-usable and carries no statistical probability. Clips shorter than three
-seconds or with fewer than one distinct accent every two seconds score at
-most 54. Energy peaks can come from any instrument.
+A rhythm score below 55 caps the total at 54. That includes clips shorter
+than three seconds or with fewer than one distinct accent every two seconds.
+If either passage lacks enough clear pitch, the panel shows melody as
+unclear, rescales the other weights and caps the total at 79.
 
 The report records the four components, the main limitation and the indices
 of comparable pairs. Astra is asked to leave weak pairs out of mix advice
@@ -108,9 +424,59 @@ comparison plays the full mix first, then the version without the track.
 It refuses mute automation. Compression and other downstream effects may
 respond differently. The blind gain check shuffles each pair independently
 and matches within 0.1 LU. Astra gets the recordings without project tools
-or chat history. Index 0 in a blind report is the first window. A split
+or chat history. A split
 decision is a reason to check a passage again. Use `/audition` on a time
 selection if you want the option to Keep. No song command saves the project.
+
+### Three-stage blind listening
+
+In the development Codex panel, `/audition` and `/songcheck` each use
+**three Astra turns**. Each turn sends the same matched audio to a fresh
+session. A song check covers up to three pairs in those three turns.
+The panel reuses the recordings, so the render count stays the same.
+
+1. **Detection.** Astra answers one question by ear. For the default
+   balance check it picks the passage with less bass relative to the
+   mids or reports a tie. Measurements stay hidden during this turn.
+2. **Evaluation.** A second session hears the pairs and sees the detection
+   results, timed observations and local measurements. It explains what
+   changed in the mix and any tradeoffs without picking a winner.
+3. **Preference.** A third session hears the pairs, sees the evidence
+   and evaluation, then makes a choice for your priority. A preference
+   requires an audible difference in the first turn.
+
+The report shows the first reading minus the second. For bass, a negative
+value means the first passage has less bass relative to the mids. A
+discrepancy is a reason to listen again. A small numerical difference can
+be inaudible. **No audible difference** refers to the requested cue.
+**No preference** means neither mix wins. Astra can hear a difference in
+guitar brightness and still find the notes equally clear. **Inconclusive**
+means the evidence was unclear. A detection tie cannot produce a winner.
+
+A missing recording, invalid result or cancellation stops the sequence.
+The panel withholds Keep and never retries automatically. You decide
+whether to Keep after a valid audition. Your taste profile stays local.
+
+Append an optional fifth field to set the priority for either command.
+
+```text
+/audition Bass - stem | Parallax X | EQ 1500 Hz | +3.0 dB | focus=punch
+```
+
+| Priority | Detection question | Local comparison |
+| --- | --- | --- |
+| `balance` (default) or `weight` | Which has less bass? | 30 to 150 Hz relative to 400 to 2,000 Hz |
+| `mids` | Which has more congested mids? | 200 to 400 Hz relative to 400 to 2,000 Hz |
+| `treble` | Which sounds brighter? | 4 to 12 kHz relative to 400 to 2,000 Hz |
+| `space` | Which sounds wider? | Side power relative to total power |
+| `punch` | Which has sharper attacks? | Peak level relative to RMS |
+| `guitar` | Where are the guitar notes more distinct? | 2 to 4 kHz relative to 400 to 2,000 Hz |
+| `drums` | Which has more pronounced drum attacks? | Peak level relative to RMS |
+| `dynamics` | Which has more contrast? | Spread of short-term RMS levels |
+
+These numbers describe the whole mix. Other instruments can change them too.
+A larger peak relative to RMS, for example,
+doesn't establish that the drums sound punchier.
 
 ### Audition one gain change
 

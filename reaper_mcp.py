@@ -26,6 +26,7 @@ command is on PATH (or set POSTMORTEM_CMD). They return only verified-isolated
 payloads; the model on the client side does the diagnosing.
 """
 
+import itertools
 import json
 import os
 import secrets
@@ -1384,9 +1385,13 @@ def _record_panel_mcp_handoff(tracks, seconds):
     return _POSTMORTEM_MCP_RECEIPT
 
 
+_panel_job_sequence = itertools.count()
+
+
 def _submit_postmortem_job(job_type, payload):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    job_id = f"mcp-{stamp}-{os.getpid()}"
+    # Preserve submission order when two jobs land in the same clock tick.
+    job_id = f"mcp-{stamp}-{os.getpid()}-{next(_panel_job_sequence):012d}"
     return _write_panel_json(
         os.path.join("jobs", "inbox", job_id + ".json"),
         {

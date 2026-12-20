@@ -35,21 +35,12 @@ def test_explicit_bounds_do_not_move_selection():
         send('get_context', {})
 
 
-@pytest.mark.parametrize('reply', ['PICK 3', 'PICK 0 and render', 'PICK -1', 'PICK 1', ''])
+@pytest.mark.parametrize('reply', [True, -1, 1, 0.0, 'PICK 0 and render', 'PICK 0', ''])
 def test_no_model_control_of_bridge(reply):
     send = Mock()
     with pytest.raises(ValueError):
         scout.follow(send, {}, dict(rows=[{}]), reply, print, threading.Event())
     send.assert_not_called()
-
-
-def test_receipts(tmp_path):
-    (tmp_path/'served').touch()
-    with pytest.raises(ValueError):
-        scout.require_audio(tmp_path,2)
-    (tmp_path/'1').mkdir()
-    (tmp_path/'1'/'served').touch()
-    scout.require_audio(tmp_path,2)
 
 
 @pytest.mark.parametrize('confirmed', [True, False])
@@ -96,6 +87,7 @@ def test_songcheck_separate_blind_pairs(monkeypatch,tmp_path):
     import console_audition
     calls = []
     def trial(arg,focus,say,cancel,send,session,expected):
+        assert arg == 'secret | plugin | control | value'
         assert expected == (dict(before=.5) if calls else None)
         folder = tmp_path / f'pair{len(calls)}'
         folder.mkdir()
@@ -105,9 +97,9 @@ def test_songcheck_separate_blind_pairs(monkeypatch,tmp_path):
     slots = {}
     folder, question = scout.check(lambda *_:dict(ok=True,data={}),{},
                                     [dict(start=i,cues=[]) for i in (0,12,24)],
-                                    'secret',Mock(),print,threading.Event(),slots)
+                                    'secret | plugin | control | value | focus=space',Mock(),print,threading.Event(),slots)
     assert all(f.exists() for f in slots['check']['folders'])
-    assert len(calls)==3 and 'secret' not in question and 'audition' not in slots
+    assert len(calls)==3 and question == 'space' and 'audition' not in slots
 
 
 def test_repeated_items_are_deduplicated():

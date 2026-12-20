@@ -1,5 +1,10 @@
 # Develop
 
+For proposed Astra listening, mixing and composition work, start with the
+[implementation playbook](ASTRA-IMPLEMENTATION.md) and the
+[production roadmap](ASTRA-PRODUCTION.md). Current console behavior is in
+[CONSOLE.md](CONSOLE.md).
+
 ## Tests
 
 CI runs on Windows, macOS, and Linux. From the repository root:

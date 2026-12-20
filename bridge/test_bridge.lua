@@ -1778,6 +1778,45 @@ eq(pcall(automation_transaction, { payload = { writes = {} } }), false,
 
   -- MIDI has no sample rate by nature and must never be called offline.
   _G.reaper.GetMediaSourceType = function() return "MIDI" end
+  reaper.GetSetMediaItemInfo_String = function(_, key, _, write)
+    eq(key, "GUID", "read item identity")
+    eq(write, false, "read-only item GUID")
+    return true, "item-guid"
+  end
+  reaper.GetTrackGUID = function() return "track-guid" end
+  reaper.TakeIsMIDI = function() return true end
+  reaper.MIDI_CountEvts = function() return true, 1 end
+  reaper.MIDI_GetNote = function() return true, false, false, 12.25, 25.75, 0, 48, 92 end
+  reaper.MIDI_GetProjTimeFromPPQPos = function(_, tick) return 4 + tick*tick/1000 end
+  reaper.MIDI_GetProjQNFromPPQPos = function(_, tick) return 8 + tick/960 end
+  reaper.MIDI_GetPPQPosFromProjQN = function(_, beat) return (beat-8)*960 end
+  reaper.GetMediaItemTakeInfo_Value = function() return 0.125 end
+  reaper.TimeMap2_timeToBeats = function(_, t) return 0, t > 4.15 and 3 or 2 end
+  local notes = B.handlers.get_midi_notes({payload={target_track_name="L",item_index=0,
+    include_note_names=false,project_time=true}})
+  eq(notes.notes[1].start_seconds, 4+12.25^2/1000, "fractional project time")
+  eq(notes.notes[1].end_seconds, 4+25.75^2/1000, "nonlinear end time")
+  eq(notes.notes[1].start_qn, 8+12.25/960, "project QN")
+  eq(notes.notes[1].bar, 4, "bar precedes tick rounding")
+  eq(notes.notes[1].ppq, 12, "preserve wire ticks")
+  eq(notes.item.take_offset, 0.125, "source offset")
+  eq(notes.item.guid, "item-guid", "MIDI item identity")
+  eq(B.handlers.get_items({payload={target_track_name="L",include_guids=true}}).items[1].guid,
+    "item-guid", "item identity")
+  local saved_info, saved_length = reaper.GetMediaItemInfo_Value, reaper.GetMediaSourceLength
+  reaper.GetMediaItemInfo_Value = function(it,k)
+    if k=="B_LOOPSRC" then return 1 end
+    return saved_info(it,k)
+  end
+  reaper.MIDI_GetPPQPosFromProjTime = function(_, t) return (t-4)*960 end
+  reaper.GetMediaSourceLength = function() return 2.5,true end
+  local query = {payload={target_track_name="L",project_time=true,include_note_names=false}}
+  eq(B.handlers.get_midi_notes(query).item.single_pass,true,"loop flag without repeated material")
+  reaper.GetMediaSourceLength = function() return 1,true end
+  eq(B.handlers.get_midi_notes(query).item.single_pass,false,"loop extends beyond source")
+  query.payload.project_time=false
+  eq(B.handlers.get_midi_notes(query).notes[1].start_seconds,nil,"normal read unchanged")
+  reaper.GetMediaItemInfo_Value, reaper.GetMediaSourceLength = saved_info, saved_length
   local midi = B.handlers.get_items({ payload = { target_track_name = "L" } })
   eq(midi.items[1].source_state, "midi",
      "an in-project MIDI source is excluded, not mislabelled offline")

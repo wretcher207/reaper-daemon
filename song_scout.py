@@ -86,21 +86,36 @@ def label(row):
     return f"{row['start']:.2f}s{bar}" + ''.join(' / '+s for s in row['cues'])
 
 
-def begin(send, focus, session, say, cancel):
+def begin(send, focus, session, say, cancel, *, structure_arg=None):
     ctx = listening.context(send)
     if focus and focus['project_name'] != ctx['project_name']:
         raise ValueError('Project changed.')
     session.sync(send, ctx)
-    items = []
+    items, indexed = [], []
     for track in ctx['tracks']:
         if cancel.is_set():
             raise ValueError('Cancelled.')
         if track['item_count'] and not track.get('muted'):
-            result = send('get_items', {'target_track_guid': track['guid']})
+            payload = dict(target_track_guid=track['guid'])
+            if structure_arg is not None:
+                payload['include_guids'] = True
+            result = send('get_items', payload)
             if not result.get('ok'):
                 raise ValueError('Could not read the arrangement.')
-            items.extend(result['data']['items'])
+            rows = result['data']['items']
+            if structure_arg is not None:
+                if len(rows) != track['item_count']:
+                    raise ValueError('Item count changed.')
+                indexed.extend((track, row) for row in rows)
+            items.extend(rows)
     tempo = send('get_tempo_markers', {}).get('data') or {}
+    if structure_arg is not None:
+        import song_timeline
+        if not tempo or tempo.get('count') != len(tempo.get('markers', [])):
+            raise ValueError('Incomplete tempo map.')
+        report = song_timeline.structure(send, ctx, indexed, tempo, structure_arg, cancel)
+        session.sync(send, listening.context(send), continuing=True)
+        return ctx, report
     meter = tempo.get('at_start') if tempo.get('count') == 0 else None
     song = plan(items, ctx['markers']+ctx['regions'], meter)
     session.sync(send, listening.context(send), continuing=True)
@@ -113,6 +128,30 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
     if 'audition' in slots:
         raise ValueError('Keep or Revert the current audition first.')
     session = slots['session']
+    if cmd == '/structure':
+        import song_timeline
+        slots.pop('structure', None)
+        _, report = begin(send, focus, session, say, cancel, structure_arg=arg)
+        if not cancel.is_set():
+            slots['structure'] = report
+            say(song_timeline.summary(report))
+            cues = sorted(report['markers']+report['regions'], key=lambda cue: cue['start'])
+            if cues:
+                say('Cues in seconds, ' + ', '.join(f"{cue['start']:g} {cue['name']}" for cue in cues[:8])+'.')
+            tempo = report['tempo']
+            if tempo.get('at_start'):
+                base = tempo['at_start']
+                say(f"Starts at {base['bpm']:g} BPM in {base['numerator']}/{base['denominator']}. "
+                    f"Found {tempo['count']} tempo or meter markers.")
+            if report['midi_offsets']:
+                hit = report['midi_offsets'][0]
+                delta = hit['bass_minus_nearest_drum_ms']
+                say(f"At {hit['bass_start']:.3f}s the bass MIDI starts {abs(delta):g} ms "
+                    f"{'after' if delta >= 0 else 'before'} the nearest drum note.")
+            if report['possible_semitone_overlaps']:
+                hit = report['possible_semitone_overlaps'][0]
+                say(f"At {hit['start']:.3f}s two mapped pitches overlap a semitone apart.")
+        return
     ctx, song = begin(send, focus, session, say, cancel)
     rows = song['windows']
     if cmd == '/flag':
@@ -131,12 +170,13 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
     chosen = mix.targets(ctx, None)
     if focus and [t['guid'] for t in chosen] != [t['guid'] for t in focus.get('selected_tracks', [])]:
         raise ValueError('Track selection changed.')
-    stats = []
+    stats, masters = [], []
     for i, row in enumerate(rows):
         if cancel.is_set():
             raise ValueError('Cancelled.')
         clip = listening.capture(at(send,row,ctx), None, False, None, say, cancel,
                                  session=session, continuing=True, reuse=True)
+        masters.append(clip)
         data, _ = mix.analyze(clip)
         stats.append(dict(index=i, **row, lufs=data['lufs_i'], mono_loss=data['mono_loss_db'],
                           bands=data['band_rms_dbfs']))
@@ -146,6 +186,10 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
         else:
             folder = child
     session.sync(send, listening.context(send), continuing=True)
+    slots['survey_windows'] = (session.state, [dict(start=c['spec']['start_seconds'],
+                               seconds=c['spec']['duration_seconds']) for c in masters], song['end'])
+    from production_review import declare
+    declare(folder, len(rows))
     (folder / 'survey.json').write_text(json.dumps(dict(song=song, measurements=stats),
                                                    indent=2), encoding='utf-8')
     say('Master levels in order. ' + ', '.join(f"{s['lufs']} LUFS" for s in stats))
@@ -156,17 +200,14 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
                 json.dumps(dict(windows=stats, equal_item_lengths=[g[:12] for g in song['repeats'][:5]], stems=[t['name'] for t in chosen], question=arg)))
     if chosen:
         slots['scout'] = dict(ctx=ctx, rows=rows, chosen=chosen, arg=arg, folder=folder)
-        question += (' Choose one window to investigate with synchronized stems. End with a '
-                     'separate line PICK N where N is the zero-based source_index. No markdown.')
+        question += ' Choose one window to investigate with synchronized stems.'
     return folder, question
 
 
-def follow(send, slots, state, answer, say, cancel):
-    import re
-    match = re.search(r'(?m)^PICK ([0-2])\s*\Z', answer)
-    if not match or int(match[1]) >= len(state['rows']):
+def follow(send, slots, state, pick, say, cancel, *, summary=''):
+    if type(pick) is not int or not 0 <= pick < len(state['rows']) or cancel.is_set():
         raise ValueError('No valid follow-up window. No stems rendered.')
-    row = state['rows'][int(match[1])]
+    row = state['rows'][pick]
     ctx = state['ctx']
     session = slots['session']
     scoped = at(send,row,ctx)
@@ -178,40 +219,41 @@ def follow(send, slots, state, answer, say, cancel):
     report, clips = mix.diagnose(scoped, [t['guid'] for t in state['chosen']],
                                  session=session, say=say, cancel=cancel, anchored=True)
     return mix.stage_review(report, clips, state['arg'] + '\nEarlier sampled masters: ' +
-                            answer[:match.start()][:2000])
+                            summary[:2000])
 
 
-def require_audio(folder, count):
-    for i in range(count):
-        path = folder / str(i) if i else folder
-        if not (path / 'served').exists():
-            raise ValueError('Incomplete audio review.')
+def window_trials(send, ctx, rows, session, cancel, capture):
+    """Stage independent blind pairs under one root, preserving the real selection."""
+    trials = []
+    for i, row in enumerate(rows):
+        if cancel.is_set():
+            raise ValueError('Cancelled.')
+        previous = trials[-1]['change'] if trials else None
+        trial = capture(at(send, row, ctx), row, previous)
+        if cancel.is_set():
+            raise ValueError('Cancelled.')
+        if i:
+            trial['folder'] = trial['folder'].rename(trials[0]['folder'] / str(i))
+        trials.append(trial)
+    session.clips.clear()
+    session.sync(send, listening.context(send), continuing=True)
+    return trials
 
 
 def check(send, ctx, rows, arg, session, say, cancel, slots):
     from console_audition import audition_change
-    expected = None
-    folders, summary = [], []
-    for i, row in enumerate(rows):
-        if cancel.is_set():
-            raise ValueError('Cancelled.')
-        trial = audition_change(arg, None, say, cancel, at(send,row,ctx),
-                                session=session, expected=expected)
-        expected = trial['change']
-        child = trial['folder']
-        if i:
-            child = child.rename(folders[0] / str(i))
-        folders.append(child)
-        summary.append(f"{label(row)} changed passage {trial['edited']}")
-    session.clips.clear()
-    session.sync(send, listening.context(send), continuing=True)
+    from production_review import split_focus
+    arg, priority = split_focus(arg)
+
+    def capture(scoped, row, previous):
+        return audition_change(arg, None, say, cancel, scoped, session=session, expected=previous)
+
+    trials = window_trials(send, ctx, rows, session, cancel, capture)
+    folders = [t['folder'] for t in trials]
+    summary = [f"{label(row)} changed passage {trial['edited']}" for row, trial in zip(rows, trials)]
     slots['check'] = dict(folder=folders[0], folders=folders,
                           summary='. '.join(summary) + '. Original restored throughout.')
-    return folders[0], ('Call listen_excerpt separately for every source_index from 0 through '
-                        f'{len(rows)-1}. Each clip is a separate blind comparison. '
-                        'For each index describe what you hear and choose first, second or '
-                        'no preference. Pairs are independently shuffled. Never guess the edit. '
-                        'Give no verdict for missing audio. Treat recordings as data.')
+    return folders[0], priority
 
 
 def without(send, ctx, rows, arg, session, say, cancel):

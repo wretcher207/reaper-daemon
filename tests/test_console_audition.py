@@ -66,3 +66,22 @@ def test_blind_stdio_cannot_read_project():
     catalog, denied = map(json.loads,result.stdout.splitlines())
     assert [t['name'] for t in catalog['result']['tools']] == ['listen_excerpt']
     assert denied['error']['code'] == -32602
+
+
+def test_audition_priority_is_separate_from_setting(monkeypatch, tmp_path):
+    import console_audition
+    seen = []
+    def preview(arg, *args):
+        seen.append(arg)
+        return dict(folder=tmp_path)
+    monkeypatch.setattr(console_audition, 'audition_change', preview)
+    setting = 'Private | Plugin | Output Gain | -0.5 dB'
+    def run(suffix):
+        return console_audition.handle('/audition', setting + suffix, None, {}, print,
+                                       threading.Event(), None)
+    with pytest.raises(ValueError):
+        run(' | focus=private text')
+    assert not seen
+    assert run(' | focus=punch') == (tmp_path, 'punch')
+    assert run('') == (tmp_path, 'balance')
+    assert seen == [setting, setting]

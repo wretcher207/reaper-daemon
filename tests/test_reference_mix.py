@@ -154,3 +154,45 @@ def test_rhythm_rejects_mismatch_preserves_level_changes():
     for invalid in (np.zeros(400),np.full(400,np.nan),np.ones(2)):
         with pytest.raises(ValueError):
             ref.profile(invalid)
+
+
+def test_musical_similarity_and_selection():
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('scipy')
+    rate = 48000
+    t = np.arange(rate//2)/rate
+    def passage(notes, extra=0):
+        signal = np.concatenate([(np.sin(2*np.pi*f*t) + extra*np.sin(2*np.pi*6000*t))
+                                 * np.exp(-5*t) for f in notes])
+        return np.column_stack((signal, -signal))
+    def music(x):
+        return ref.musical_profile(ref.spectrum(x, rate))
+    notes = [440, 550, 660, 880]*2
+    x = passage(notes)
+    other = passage(sorted(notes))
+    power = ref.envelope(x, rate)
+    p = ref.profile(power)
+    rhythm = ref.confidence(p, p)
+    def score(y):
+        return ref.similarity(rhythm, music(x), music(y))
+    assert score(.2*x)['score'] == 100
+    assert score(other)['components']['melody'] < 60
+    assert score(passage(notes, 2))['components']['instrumentation'] < 50
+    assert score(np.tile(x[:rate//10], (40,1)))['components']['genre_compatibility'] < 100
+    frames = ref.spectrum(np.vstack((other, x)), rate)
+    pos, _ = ref.choose(np.tile(power, 2), power, [], threading.Event(),
+                        (music(x), lambda i: frames[i//5:i//5+40]))
+    assert pos == 200
+
+
+def test_pitch_unavailable_and_weak_rhythm_caps():
+    np = pytest.importorskip('numpy')
+    pytest.importorskip('scipy')
+    p = ref.profile(np.tile([1]+[.1]*24, 8))
+    frames = np.ones((40,18))
+    flat = ref.musical_profile(frames)
+    result = ref.similarity(ref.confidence(p,p), flat, flat)
+    assert result['components']['melody'] is None
+    assert result['score'] == 79
+    weak = ref.confidence(p, dict(p, accents=0))
+    assert ref.similarity(weak, flat, flat)['score'] <= 54

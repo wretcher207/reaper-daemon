@@ -84,6 +84,81 @@ def confidence(a, b):
                 components={k:round(100*v) for k,v in factors.items()})
 
 
+def spectrum(samples, rate):
+    """100 ms frames aligned to five envelope hops. Combine stereo after FFT."""
+    import numpy as np
+    n = 5*(rate//50)
+    frames = samples[:len(samples)//n*n].reshape(-1, n, 2)
+    bins = np.fft.rfftfreq(n, 1/rate)
+    energy = (abs(np.fft.rfft(frames*np.hanning(n)[None,:,None], axis=1))**2).sum(axis=2)
+    edges = np.searchsorted(bins, [30, 120, 300, 800, 2000, 5000, 12000])
+    bands = np.column_stack([energy[:,a:b].sum(axis=1) for a,b in zip(edges,edges[1:])])
+    # Pool pitches across octaves. Ignore sub-bass and cymbal wash.
+    lo, hi = np.searchsorted(bins, [160, 1600])
+    notes = np.rint(12*np.log2(bins[lo:hi]/440)).astype(int) % 12
+    chroma = np.sqrt(energy[:,lo:hi] @ np.eye(12)[notes])
+    return np.column_stack((chroma, bands))
+
+
+def musical_profile(frames):
+    import numpy as np
+    chroma, bands = frames[:,:12], frames[:,12:]
+    total = bands.sum(axis=1)
+    active = total > max(total.max()*.001, 1e-20)
+    pitch = chroma - chroma.mean(axis=1, keepdims=True)
+    norm = np.linalg.norm(pitch, axis=1)
+    pitched_energy = (chroma**2).sum(axis=1)
+    voiced = active & (pitched_energy > .01*total) & (norm**2 > .08*pitched_energy)
+    pitch = pitch / np.maximum(norm[:,None], 1e-15)
+    pitch[~voiced] = 0
+    # A single key shift must explain the whole sequence.
+    sequence = np.fft.rfft(pitch, axis=1)
+    color = np.sqrt((bands / np.maximum(total[:,None], 1e-20)*active[:,None]).sum(axis=0)
+                    / max(1, active.sum()))
+    # Style cues: bass and treble attack rates, sustained energy and texture.
+    low, high = bands[:,:2].sum(axis=1), bands[:,4:].sum(axis=1)
+    def attacks(level):
+        return np.mean((level[1:] > 3*level[:-1]) & (level[1:] > level.max()*.01))
+    style = np.array([attacks(low), attacks(high), np.mean(total > .25*total.max()),
+                      np.mean(voiced)])
+    return sequence, voiced.sum(), color, style
+
+
+def similarity(rhythm, a, b):
+    """Combine passage cues while preserving weak rhythm exclusions."""
+    import numpy as np
+    x, nx, cx, sx = a
+    y, ny, cy, sy = b
+    n = min(len(x), len(y))
+    melody = None
+    if min(nx, ny) >= max(5, .2*n):
+        agreement = np.fft.irfft((x[:n]*y[:n].conj()).sum(axis=0)).max()
+        melody = round(100*float(np.clip(agreement/max(nx, ny), 0, 1)))
+    components = {
+        'rhythm': rhythm['score'],
+        'melody': melody,
+        'instrumentation': round(100*math.exp(-2*math.dist(cx, cy))),
+        'genre_compatibility': round(100*math.exp(-1.5*math.dist(sx, sy))),
+    }
+    weights = dict(rhythm=45, melody=20, instrumentation=20, genre_compatibility=15)
+    available = [k for k,v in components.items() if v is not None]
+    raw = sum(weights[k]*components[k] for k in available)/sum(weights[k] for k in available)
+    score = round(raw)
+    reason = min(available, key=components.get)
+    if rhythm['tier'] == 'weak':
+        score = min(score, 54)
+        reason = 'rhythm (' + rhythm['limitation'] + ')'
+    elif melody is None:
+        score = min(score, 79)
+        reason = 'too little clear pitch'
+    elif reason == 'rhythm':
+        reason = rhythm['limitation'] or reason
+    return dict(score=score, raw_fit=raw, components=components,
+                rhythm_details=rhythm['components'],
+                tier='strong' if score >= 80 else 'usable' if score >= 55 else 'weak',
+                limitation=reason.replace('_', ' ') if score < 95 else None)
+
+
 def check_cancel(cancel):
     if cancel.is_set():
         raise ValueError('Reference review cancelled.')
@@ -93,18 +168,19 @@ def scan(source, cancel):
     import numpy as np
     if source.frames > source.samplerate*1800:
         raise ValueError('For references over 30 minutes use /reference with a timestamp.')
-    chunks = []
+    chunks, spectra = [], []
     size = (source.samplerate // 50)*100
     for block in source.blocks(blocksize=size, dtype='float32'):
         check_cancel(cancel)
         chunks.append(envelope(block, source.samplerate))
+        spectra.append(spectrum(block, source.samplerate))
     power = np.concatenate(chunks)
     if power.max() < 1e-10:
         raise ValueError('Silent reference.')
-    return power
+    return power, np.vstack(spectra)
 
 
-def choose(power, target, used, cancel):
+def passages(power, target, cancel):
     import numpy as np
     wanted = profile(target)
     length = len(target)
@@ -112,13 +188,22 @@ def choose(power, target, used, cancel):
     if last < 0:
         raise ValueError('Reference is too short.')
     floor = max(1e-10, np.percentile(power, 95)*.001)
-    candidates = []
     for pos in sorted(set(range(0, last+1, 25)) | {last}):
         check_cancel(cancel)
         part = power[pos:pos+length]
         if np.mean(part) <= floor:
             continue
-        fit = confidence(wanted, profile(part))
+        candidate = profile(part)
+        yield pos, candidate, confidence(wanted, candidate)
+
+
+def choose(power, target, used, cancel, musical=None):
+    length = len(target)
+    candidates = []
+    for pos, _, fit in passages(power, target, cancel):
+        if musical:
+            wanted_music, reference_frames = musical
+            fit = similarity(fit, wanted_music, musical_profile(reference_frames(pos)))
         score = fit['score']
         overlap = any(pos < end and pos+length > start for start,end in used)
         # Prefer distinct windows within a tier, but never trade a good
@@ -165,6 +250,7 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
         x, rate = listening.read(clip)
         if clip['scope'] != 'master_output' or not 1 <= len(x)/rate <= 8.001:
             raise ValueError('Expected a short master passage.')
+        wanted_music = musical_profile(spectrum(x, rate))
         offset, overlap = start, False
         if offset is None:
             target = envelope(x, rate)
@@ -175,10 +261,17 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
             limit = (source.frames-needed)//hop
             if limit < 0:
                 raise ValueError('Reference is too short.')
-            pos, overlap = choose(power[:limit+len(target)], target, used, cancel)
+            levels, spectra = power
+            def reference_frames(pos):
+                if pos % 5:
+                    return spectrum(extract(source, pos*hop/sr, len(x), rate), rate)
+                return spectra[pos//5:pos//5+needed//(5*hop)]
+            pos, overlap = choose(levels[:limit+len(target)], target, used, cancel,
+                                  (wanted_music, reference_frames))
             offset = pos*hop/sr
         y = extract(source, offset, len(x), rate)
-        fit = confidence(profile(envelope(x, rate)), profile(envelope(y, rate)))
+        rhythm = confidence(profile(envelope(x, rate)), profile(envelope(y, rate)))
+        fit = similarity(rhythm, wanted_music, musical_profile(spectrum(y, rate)))
         fit.pop('raw_fit')  # Only used to break ranking ties between capped scores.
         pair = listening.match_samples(x, y, rate)
         a, b = [stats(pair[0]/f'{name}.wav', level)
@@ -187,6 +280,16 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
         row = dict(index=index, similarity=fit, mix_start=clip['spec']['start_seconds'],
                    reference_start=round(offset, 4), overlaps_previous=overlap,
                    original_lufs=pair[1], mix=a, reference=b, mix_minus_reference_db=delta)
+        if archived:
+            # Measure the original samples separately from the loudness-matched comparison.
+            import numpy as np
+            originals = []
+            for signal, level in zip((x, y), pair[1]):
+                _, bands = mix.band_frames(signal, rate)
+                originals.append(dict(lufs_i=level, rms_dbfs=mix.db(np.mean(signal**2)),
+                                      sample_peak_dbfs=mix.db(np.max(signal**2)),
+                                      band_rms_dbfs={k: mix.db(v) for k, v in zip(mix.LABELS, bands.mean(axis=0))}))
+            row['original_measurements'] = originals
         rows.append(row)
         child = listening.stage(clip, pair)
         if index:
@@ -194,16 +297,20 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
         else:
             folder = child
         pairs.append((pair[0]/'AB.wav', hashlib.sha256((pair[0]/'AB.wav').read_bytes()).hexdigest()))
-        detail = f" Main limitation is {fit['limitation']}." if fit['limitation'] else ""
+        detail = f" Main limitation is {fit['limitation'].replace('genre compatibility', 'style cues')}." if fit['limitation'] else ""
         if fit['tier'] == 'weak':
             detail += ' Use for contrast only. Try a different reference time.'
+        scores = ', '.join(f"{k.replace('genre_compatibility', 'style cues').replace('_', ' ')} {v if v is not None else 'unclear'}"
+                           for k,v in fit['components'].items())
         say(f"Pair {index+1}. Mix {row['mix_start']:.2f}s, reference {offset:.2f}s. "
-            f"Rhythm similarity {fit['score']}/100 ({fit['tier']}).{detail} "
+            f"Similarity {fit['score']}/100 ({fit['tier']}). {scores}.{detail} "
             f"Matched within {abs(pair[2][0]-pair[2][1]):.2f} LU. "
             f"Mix relative to reference at 60 to 120 Hz {delta['60-120']:+.1f} dB, "
             f"1 to 2 kHz {delta['1000-2000']:+.1f} dB." +
             (' Reference overlaps an earlier excerpt.' if overlap else ''))
     check_cancel(cancel)
+    from production_review import declare
+    declare(folder, len(rows))
     eligible = [r['index'] for r in rows if r['similarity']['tier'] != 'weak']
     if not eligible:
         say('No comparable passage found. Avoid making mix changes from these pairs.')
@@ -212,8 +319,8 @@ def compare(source, power, start, clips, question, say, cancel, *, archived=Fals
     (folder/'reference.json').write_text(json.dumps(report, allow_nan=False, indent=2), encoding='utf8')
     question = ('Call listen_excerpt separately for every source_index from 0 through '
                 f'{len(rows)-1}. Each pair is the project master first, then 0.5s silence, '
-                'then an external reference. Report missing audio. Similarity is a rhythm '
-                'heuristic, not a probability. Use weak pairs only to explain mismatches. '
+                'then an external reference. Report missing audio. Similarity uses rhythm, pitch patterns, tone and style cues. It is a '
+                'heuristic. Do not infer exact instruments or genre from scores. Use weak pairs only to explain mismatches. '
                 'Only use comparable_indices for mix advice, and reject any that sound unrelated. '
                 'If none qualify, recommend a different passage and no mix change. '
                 'Distinguish arrangement and performance from mix. '
@@ -238,7 +345,7 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
     if cmd in ('/reference','/refmap') and not arg:
         say('Use /reference "file.wav" | auto | question for the selection, or replace auto '
             'with a start in seconds. /refmap "file.wav" compares up to three song windows. '
-            'Rhythm similarity below 55 means contrast only. 55 to 79 is usable and 80 or higher '
+            'Similarity uses rhythm, melody, instrumentation and genre cues. Below 55 means contrast only. 55 to 79 is usable and 80 or higher '
             'is strong. Each render pauses REAPER for up to eight seconds. /refplay 1 replays the first pair.')
         return
     if cmd == '/refplay':
@@ -249,6 +356,9 @@ def handle(cmd, arg, focus, slots, say, cancel, send):
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError('Reference pair changed.')
         return listening.play(path, cancel)
+    if cmd in ('/refindex', '/refsearch', '/refmatch'):
+        import reference_library
+        return reference_library.handle(cmd, arg, focus, slots, say, cancel, send)
     import soundfile as sf
     if 'audition' in slots:
         raise ValueError('Keep or Revert the current audition first.')

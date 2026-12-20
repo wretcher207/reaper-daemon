@@ -12,9 +12,9 @@ from listening_session import Session
 
 ACTIONS = [{'label': label, 'prompt': prompt} for label, prompt in
            [('Listen', '/listen'), ('Save A', '/a'), ('Save B', '/b'), ('Compare', '/compare')]]
-SONG = {'/flag', '/without', '/map', '/scout', '/songcheck'}
-REFERENCE = {'/reference', '/refmap', '/refplay'}
-COMMANDS = REFERENCE | SONG | {'/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
+SONG = {'/structure', '/flag', '/without', '/map', '/scout', '/songcheck'}
+REFERENCE = {'/refindex', '/refsearch', '/refmatch', '/reference', '/refmap', '/refplay'}
+COMMANDS = REFERENCE | SONG | {'/panel', '/directions', '/taste', '/qc', '/arrangement', '/audition', '/keep', '/revert', '/hear', '/listen', '/a', '/b', '/compare', '/play', '/diagnose', '/diagnose_mix'}
 ROOT = Path(__file__).resolve().parent / 'console' / 'listening'
 
 
@@ -177,17 +177,10 @@ def match_samples(x, y, rate):
     return folder, levels, measured
 
 
-def stage(clip, pair=None, *, blind=False):
-    import soundfile as sf
+def preview_samples(x, rate, pair):
+    """Prepare the exact signal used for staging and offline verification."""
     from scipy.signal import resample_poly
     import numpy as np
-    folder = new_folder()
-    meta = dict(clip['spec'], scope=clip['scope'], note=clip['note'], pair=bool(pair))
-    if pair:
-        x, rate = sf.read(pair[0] / 'AB.wav')
-        meta.update(order='A, 0.5 seconds silence, B', matched_lufs=pair[2])
-    else:
-        x, rate = read(clip)
     out_rate = min(rate, 32000 if pair else 48000)
     if out_rate != rate:
         divisor = math.gcd(rate, out_rate)
@@ -197,11 +190,25 @@ def stage(clip, pair=None, *, blind=False):
         # digital silence and verify the exact file sent to the listener.
         frames = (len(x) - out_rate//2)//2
         x[frames:-frames] = 0
+    return x / max(1., np.abs(x).max() * 1.01), out_rate
+
+
+def stage(clip, pair=None, *, blind=False):
+    import soundfile as sf
+    folder = new_folder()
+    meta = dict(clip['spec'], scope=clip['scope'], note=clip['note'], pair=bool(pair))
+    if pair:
+        x, rate = sf.read(pair[0] / 'AB.wav')
+        meta.update(order='A, 0.5 seconds silence, B', matched_lufs=pair[2])
+    else:
+        x, rate = read(clip)
+    x, out_rate = preview_samples(x, rate, bool(pair))
     path = folder / 'clip.wav'
-    sf.write(path, x / max(1., np.abs(x).max() * 1.01), out_rate, subtype='PCM_16')
+    sf.write(path, x, out_rate, subtype='PCM_16')
     if pair:
         from tools.listening_test import loudness
         delivered, _ = sf.read(path)
+        frames = (len(delivered) - out_rate//2)//2
         levels = [loudness(t, out_rate) for t in (delivered[:frames], delivered[-frames:])]
         if not all(map(math.isfinite, levels)) or abs(levels[0]-levels[1]) > .1:
             raise ValueError('The audio preview drifted over 0.1 LU. Use /play for the full-rate pair.')
@@ -227,18 +234,37 @@ def play(path, cancel):
             raise ValueError('Playback failed. Check the default audio device.')
 
 
-def handle(prompt, slots, say, cancel, send):
+def handle(prompt, slots, say, cancel, send, *, arrangement_listener=None):
     text, _, raw = prompt.partition('\n\n<focus>\n')
     focus = json.loads(raw.split('\n</focus>')[0]) if raw else {}
     parts = text.strip().split(maxsplit=1)
     cmd = parts[0].lower()
     arg = parts[1].strip() if len(parts) == 2 else ''
+    if cmd == '/panel':
+        import production_panel
+        return production_panel.handle(arg, slots, say, cancel, arrangement_listener)
+    if cmd == '/structure':
+        slots.pop('directions', None)
+    if cmd == '/directions':
+        import creative_candidates
+        say(creative_candidates.execute(arg, slots, cancel))
+        return None
+    if cmd == '/taste':
+        import producer_preferences
+        say(producer_preferences.execute(arg, slots, cancel))
+        return None
     if cmd in ('/audition', '/keep', '/revert', '/hear'):
         from console_audition import handle as audition
         return audition(cmd, arg, focus, slots, say, cancel, send)
     if 'audition' in slots and cmd == '/a':
         raise ValueError('Keep or Revert the current audition first.')
     session = slots.setdefault('session', Session())
+    if cmd == '/qc':
+        import production_qc
+        return production_qc.handle(arg, slots, say, cancel, send, arrangement_listener)
+    if cmd == '/arrangement':
+        import timeline_audio
+        return timeline_audio.handle(arg, slots, say, cancel, send, arrangement_listener)
     if cmd in REFERENCE:
         from reference_mix import handle as reference
         return reference(cmd, arg, focus, slots, say, cancel, send)

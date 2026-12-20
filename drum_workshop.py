@@ -247,7 +247,38 @@ def load_workspace(path):
     return workspace, manifest
 
 
-def evaluate(path):
+def drum_notes(source, seed):
+    """Prepare bounded 4/4 events with the golden rule across sections."""
+    # Keep scores unchanged; render through the existing humanizer.
+    rendered, info = groovekit.build(source, seed=seed)
+    end = info["bars"] * 4 * info['ppq']
+    rendered = sorted(rendered, key=lambda n: (n['tick'], n['pitch']))
+    for note in rendered:
+        note['tick'] = min(max(0, note['tick']), end - 1)
+        note['dur'] = min(note['dur'], end - note['tick'])
+    # Same-pitch duplicate triggers are invalid. Shorten only overlapping releases.
+    previous = {}
+    for note in rendered:
+        old = previous.get(note['pitch'])
+        if old:
+            if old['tick'] == note['tick']:
+                raise ValueError('Duplicate same-pitch trigger after kit mapping')
+            old['dur'] = min(old['dur'], note['tick'] - old['tick'])
+        previous[note['pitch']] = note
+    rows = [dict(index=i, ppq=n['tick'], pitch=n['pitch']) for i, n in enumerate(rendered)]
+    vel = enforce(rows, {i: n['vel'] for i, n in enumerate(rendered)},
+                  min_gap=1,
+                  bands={pitch: (min(n['vel'] for n in rendered if n['pitch'] == pitch),
+                                 max(n['vel'] for n in rendered if n['pitch'] == pitch))
+                         for pitch in {n['pitch'] for n in rendered}})
+    if violations(rows, vel):
+        raise ValueError('Cannot enforce dynamics inside rendered velocity bands')
+    for i, note in enumerate(rendered):
+        note['vel'] = vel[i]
+    return rendered, info
+
+
+def evaluate(path, *, score_only=False):
     workspace, manifest = load_workspace(path)
     run = workspace / ('evaluation-' + uuid.uuid4().hex)
     run.mkdir()
@@ -273,32 +304,17 @@ def evaluate(path):
                 raise ValueError(f'Excluded families present: {sorted(forbidden)}')
             if not events:
                 raise ValueError('Candidate contains no hits')
-            # Keep scores unchanged; render through the existing humanizer.
-            rendered, info = groovekit.build(source, seed=manifest['seed'] + index)
+            if score_only:
+                missing = groovekit.unmapped_lanes(parsed)
+                if missing:
+                    raise ValueError(' '.join(missing))
+                (run / (name + '.dsl')).write_text(source, encoding='utf-8')
+                item.update(valid=True, dsl_sha256=digest(source), intent=intent,
+                            length_bars=bars, family_hits=dict(Counter(f for _, f in events)))
+                parsed_candidates[name] = parsed
+                continue
+            rendered, info = drum_notes(source, manifest['seed'] + index)
             end = bars * 4 * info['ppq']
-            rendered = sorted(rendered, key=lambda n: (n['tick'], n['pitch']))
-            for note in rendered:
-                note['tick'] = min(max(0, note['tick']), end - 1)
-                note['dur'] = min(note['dur'], end - note['tick'])
-            # Same-pitch duplicate triggers are invalid. Shorten only overlapping releases.
-            previous = {}
-            for note in rendered:
-                old = previous.get(note['pitch'])
-                if old:
-                    if old['tick'] == note['tick']:
-                        raise ValueError('Duplicate same-pitch trigger after kit mapping')
-                    old['dur'] = min(old['dur'], note['tick'] - old['tick'])
-                previous[note['pitch']] = note
-            rows = [dict(index=i, ppq=n['tick'], pitch=n['pitch']) for i, n in enumerate(rendered)]
-            vel = enforce(rows, {i: n['vel'] for i, n in enumerate(rendered)},
-                          min_gap=1,
-                          bands={pitch: (min(n['vel'] for n in rendered if n['pitch'] == pitch),
-                                         max(n['vel'] for n in rendered if n['pitch'] == pitch))
-                                 for pitch in {n['pitch'] for n in rendered}})
-            if violations(rows, vel):
-                raise ValueError('Cannot enforce dynamics inside rendered velocity bands')
-            for i, note in enumerate(rendered):
-                note['vel'] = vel[i]
             midi = smf.write_smf(rendered, ppq=info['ppq'], tempo=info['tempo'], end_tick=end)
             readback = smf.parse_smf(midi)
             expected = [{'tick': n['tick'], 'pitch': n['pitch'], 'vel': n['vel']} for n in rendered]
@@ -337,6 +353,8 @@ def evaluate(path):
               'policy': 'Keep every valid candidate, including the wildcard. Similarity is advisory; no automatic winner.',
               'quality': 'unassessed; requires listening through the destination kit',
               'report': str(run / 'report.json')}
+    if score_only:
+        report.update(score_only=True, audition_candidates=[], quality='Score comparison only. No MIDI or audio.')
     write_json(run / 'report.json', report)
     return report
 
