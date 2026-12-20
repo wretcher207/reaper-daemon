@@ -49,7 +49,7 @@ def scene(tmp_path, monkeypatch, request):
         listening.handle(cmd+' '+token, slots, lambda _: None, cancel, send)
 
     yield SimpleNamespace(**locals())
-    assert len(send.captures) <= 2 and len(calls) <= 1
+    assert len(send.captures) <= 2 and len(calls) <= 3
     assert send.calls.count('keep_audition') <= 1
     assert 'mix_busy' not in slots
 
@@ -87,7 +87,7 @@ def test_private_order(scene, monkeypatch, order, choice, uncertainty, win):
 
     def reviewer(*args):
         answer = json.loads(mix_try.reviewer(*args, choices=(choice,)))
-        answer['results'][0].update(choice=choice, uncertainty=uncertainty)
+        answer['results'][0].update(uncertainty=uncertainty)
         return json.dumps(answer)
 
     result = scene.run(reviewer=reviewer)

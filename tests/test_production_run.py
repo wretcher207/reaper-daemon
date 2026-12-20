@@ -42,11 +42,11 @@ def test_dry_plan_and_tie(scene):
     run = plan()
     dry = run.plan()
     assert dry['goal'] and dry['control']['parameter_index'] == 3
-    assert dry['limits']['previews'] == 12 and dry['limits']['turns'] == 2
+    assert dry['limits']['previews'] == 12 and dry['limits']['turns'] == dry['required_turns'] == 6
     assert dry['limits']['keeps'] == 0 and not host.captures
     report = run.start(dry, Cancel(), lambda *args: reviewer(*args, choices=('first','first','tie')))
     assert report['state'] == 'no_change'
-    assert report['counts']['previews'] == 6 and report['counts']['turns'] == 1
+    assert report['counts']['previews'] == 6 and report['counts']['turns'] == 3
     assert not host.history and host.knob['normalized_value'] == .5
     with pytest.raises(ValueError):
         run.keep(dry['id'], Cancel())
@@ -58,12 +58,15 @@ def test_two_winners_never_ranked(scene):
     result = run.start(run.plan(), Cancel(), win)
     assert result['state'] == 'producer_choice'
     assert len(result['results']) == 2 and len(host.captures) == 12
+    assert result['counts']['turns'] == 6
+    assert [event['stage'] for event in result['events'] if event['action'] == 'review'] == [
+        'detect', 'evaluate', 'prefer'] * 2
     assert [r['windows'][0]['proposed'] for r in result['results']] == ['-0.5 dB','0.5 dB']
     assert not host.history
     assert json.loads(run.path.read_text())['state'] == 'producer_choice'
 
 
-@pytest.mark.parametrize('opts', [dict(previews=11),dict(turns=1),dict(seconds=0),
+@pytest.mark.parametrize('opts', [dict(previews=11),dict(turns=1),dict(turns=5),dict(seconds=0),
                                   dict(candidates=3),dict(candidates=True),dict(auto_keep=True),
                                   dict(manual=True, candidates=1, verification=0)])
 def test_reject_underfunded_or_automatic(scene, opts):

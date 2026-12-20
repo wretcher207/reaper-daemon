@@ -81,14 +81,14 @@ class _Candidate:
 
 class Run:
     def __init__(self, planner, key, windows, host, root, *, candidates=2, previews=12,
-                 turns=2, seconds=300, manual=False, verification=1, auto_keep=False):
+                 turns=6, seconds=300, manual=False, verification=1, auto_keep=False):
         self.root = Path(root)
         _require(reconcile(self.root, host)['state'] == 'idle', 'Unresolved recovery journal.')
         _require(auto_keep is False and type(manual) is bool, 'Automatic Keep is disabled.')
         rows = trial._windows(windows)
         _require(all(type(v) is int for v in (candidates, previews, turns, seconds, verification))
                  and 1 <= candidates <= 2 and 2 <= len(rows) <= 3
-                 and 2*candidates*len(rows) <= previews <= 12 and candidates <= turns <= 2
+                 and 2*candidates*len(rows) <= previews <= 12 and len(trial.comparison.STAGES)*candidates <= turns <= 6
                  and 1 <= seconds <= 900 and 0 <= verification <= 1
                  and (not manual or (candidates == 1 and verification == 1)),
                  'Invalid scope or insufficient worst-case budget.')
@@ -112,7 +112,7 @@ class Run:
         self._plan = dict(id=key, mode='simulation', goal=p.goal, stamp=list(stamp),
                           control=asdict(p.setting.target), max_cumulative_db=p.max_db,
                           diagnosis_id=p.run_id, evidence_ids=list(p.evidence_ids),
-                          required_previews=2*candidates*len(rows), required_turns=candidates,
+                          required_previews=2*candidates*len(rows), required_turns=len(trial.comparison.STAGES)*candidates,
                           decision='producer Keep' if manual else 'recommendation only',
                           original=p.setting.original, before=p.setting.before,
                           settings=[dict(id=v.proposal_id, value=v.setting.proposed_value,
@@ -257,7 +257,9 @@ class Run:
             _require(initial == self.proposals[0], 'Stale diagnosis.')
 
             def review(folder, question, event):
-                self._intent('review', 'turns', hashes=json.loads((folder/'sources.json').read_bytes()))
+                stages = trial.comparison.STAGES
+                self._intent('review', 'turns', stage=stages[self.log['counts']['turns'] % len(stages)],
+                             hashes=json.loads((folder/'sources.json').read_bytes()))
                 response = listen(folder, question, event)
                 self._done(response_sha256=hashlib.sha256(response.encode()).hexdigest(),
                            retrieved=[(d/'served').is_file() for d in

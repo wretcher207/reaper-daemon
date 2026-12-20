@@ -157,6 +157,8 @@ FOCUS = {
     "punch": "punch and clear attacks without harshness",
     "weight": "low-end weight without masking the rest of the mix",
     "space": "stereo separation with a solid center",
+    "mids": "midrange clarity without losing body",
+    "treble": "high-end detail without harshness",
     "dynamics": "dynamic contrast without losing quiet details",
 }
 
@@ -262,6 +264,21 @@ class Verdict:
     pick: int | None
 
 
+def validate_observations(obs, source):
+    seen = set()
+    expected = {"first", "second"} if source.pair else {"single"}
+    _require(type(obs) is list and 1 <= len(obs) <= 3)
+    for item in obs:
+        _keys(item, "position", "start_s", "end_s", "detail")
+        pos, start, end = item["position"], item["start_s"], item["end_s"]
+        _require(type(pos) is str and pos in expected)
+        _require(all(type(v) in (int, float) and 0 <= v <= source.duration
+                     and math.isfinite(v) for v in (start, end)) and start < end, "Invalid observation time.")
+        _text(item["detail"])
+        seen.add(pos)
+    _require(seen == expected, "Missing evidence for a passage.")
+
+
 def validate(text, sources, *, blind=False, survey=False, allow_unavailable=False,
              comparison=False):
     if comparison:
@@ -287,22 +304,9 @@ def validate(text, sources, *, blind=False, survey=False, allow_unavailable=Fals
         if blind:
             _require(row["choice"] in ("first", "second", "tie", "unavailable"))
             _require(row["choice"] != "unavailable", "Audio unavailable. Withholding the verdict.")
-        seen = set()
-        expected = {"first", "second"} if sources[i].pair else {"single"}
         obs = row["observations"]
-        if allow_unavailable and not blind and not survey and obs == []:
-            indexed[i] = row
-            continue
-        _require(type(obs) is list and 1 <= len(obs) <= 3)
-        for item in obs:
-            _keys(item, "position", "start_s", "end_s", "detail")
-            pos, start, end = item["position"], item["start_s"], item["end_s"]
-            _require(type(pos) is str and pos in expected)
-            _require(all(type(v) in (int, float) and 0 <= v <= sources[i].duration
-                         and math.isfinite(v) for v in (start, end)) and start < end, "Invalid observation time.")
-            _text(item["detail"])
-            seen.add(pos)
-        _require(seen == expected, "Missing evidence for a passage.")
+        if not (allow_unavailable and not blind and not survey and obs == []):
+            validate_observations(obs, sources[i])
         indexed[i] = row
     ordered = tuple(indexed[i] for i in range(len(sources)))
     pick = _index(obj["pick"], len(sources)) if survey else None

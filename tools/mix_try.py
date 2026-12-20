@@ -113,17 +113,21 @@ def reviewer(folder, question, cancel, *, choices=('tie',)):
         adapter.STAGED, adapter.BLIND = saved
     observations = [dict(position=pos, start_s=0, end_s=.2, detail='Simulated attack.')
                     for pos in ('first', 'second')]
-    from production_review import CUES
+    schema = json.loads((folder/'answer-schema.json').read_text())
+    version, = schema['properties']['schema_version']['enum']
+    fields = schema['properties']['results']['items']['properties']
     results = []
     for i, choice in enumerate(choices):
-        detection = dict.fromkeys(CUES, 'same')
-        if choice != 'tie':
-            detection['attack'] = choice
-        results.append(dict(source_index=i, choice=choice, observations=observations,
-                            outcome='no_difference' if choice == 'tie' else 'preferred',
-                            detection=detection, evaluation='Simulated attack comparison.',
-                            reason='Simulated producer preference.', uncertainty='low'))
-    return json.dumps(dict(schema_version=2, results=results))
+        row = dict(source_index=i, observations=observations, uncertainty='low')
+        if version == 1:
+            row.update(choice=choice)
+        elif 'evaluation' in fields:
+            row.update(evaluation='Simulated mix impact.')
+        else:
+            row.update(choice=choice, outcome='no_difference' if choice == 'tie' else 'preferred',
+                       reason='Simulated producer preference.')
+        results.append(row)
+    return json.dumps(dict(schema_version=version, results=results))
 
 
 def main():

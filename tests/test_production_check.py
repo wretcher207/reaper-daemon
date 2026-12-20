@@ -33,7 +33,7 @@ def scene(tmp_path, monkeypatch):
     monkeypatch.setattr(console_audition.secrets, 'randbelow', lambda n: 1)
 
     def listen(folder, question, event, choices):
-        assert not calls and 'audition' not in slots
+        assert folder not in calls and 'audition' not in slots
         calls.append(folder)
         assert 'Bass' not in question and 'dB' not in question
         assert send.knob['formatted_value'] == '0.0 dB'
@@ -51,7 +51,7 @@ def scene(tmp_path, monkeypatch):
         listening.handle(cmd+' '+token, slots, lambda _: None, cancel, send)
 
     yield SimpleNamespace(**locals())
-    assert len(send.captures) <= 6 and len(calls) <= 1
+    assert len(send.captures) <= 6 and len(calls) <= 3
     assert send.calls.count('keep_audition') <= 1
     assert 'mix_busy' not in slots
 
@@ -64,7 +64,7 @@ def test_all_orders(scene, monkeypatch, order):
     report = s.run(tuple('first' if i else 'second' for i in order))
     assert report['wins'] == 3 and report['losses'] == 0 and report['keep_available']
     assert report['recommendation'] == 'consider global change'
-    assert report['reviews'] == len(s.calls) == 1
+    assert report['reviews'] == len(s.calls) == 3
     assert 'edited' not in json.dumps(report)
     assert s.send.captures == [(cmd, start, 2) for start in (12, 24, 36)
                                for cmd in ('capture_track_audio', 'audition_change')]

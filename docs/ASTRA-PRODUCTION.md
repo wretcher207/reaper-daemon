@@ -117,16 +117,24 @@ instead of a summary. An unavailable source stops the review. The proposal
 parser accepts only supplied candidate and evidence IDs. Its first production
 caller belongs to P04.
 
-Blind gain auditions and song checks use the
-[three-stage review](CONSOLE.md#three-stage-blind-listening) in one turn.
-Version 2 adds six directional answers in `detection`, a mix `evaluation`,
-an `outcome` and a preference `reason` to each result. The controller validates
-these against `choice` and renders the report before revealing the edit order.
-Offline mix trials use the same validation and retain those fields per window.
-A directional answer describes a property of the audio. Either passage can
-still win. Validation checks structure and consistency. It cannot establish
-listening accuracy. Archived single-question benchmarks retain version 1
-and their existing implementation fingerprint checks.
+Blind gain auditions and song checks use
+[three independent turns](CONSOLE.md#three-stage-blind-listening).
+`production_comparison.run` measures the signed 16-bit stereo PCM in the
+verified WAV, excluding the gap. It sums FFT bin power across channels
+before taking band ratios. Dynamics uses the 90th and 10th percentiles of
+power in complete 50 ms blocks. Undefined ratios are null. Direction
+compares the two readings rounded to four decimal places in dB. The
+comparison establishes a numerical difference. Audibility can vary.
+
+Detection uses the single-question v1 schema. Evaluation and preference
+use separate v3 schemas. Each call gets a fresh blind folder, one-use
+tickets and the same PCM in the same order. Only validated results enter
+the next prompt. The evaluation sees measurements and detection. The
+preference also sees the evaluation and the priority. The controller
+retains per-stage observations and uncertainty for each trial window.
+It rejects a claimed difference on identical PCM and a winner after a
+detection tie. Keep stays manual. Version 2 records remain historical.
+Archived single-question benchmarks retain their version checks.
 
 Run [adapter tests](../tests/test_console_codex.py) for process failure,
 cancellation and routing. The [archived-pair test](../tests/test_production_evidence.py)
@@ -196,13 +204,13 @@ Astra may nominate one supplied ID or abstain with evidence. Local code binds tr
 
 ### P05. One reversible mixing cycle
 
-Proposed `/mixtry <proposal_id>` explicitly requests a preview. Recheck P04, call `console_audition.audition_change` with an anchored session and expected target. Allow at most two uncached captures and one blind review. Verify restoration before exposing either verdict or controls. Measure the same original window before matching for level and peak guardrails. Use matched audio for preference. Preserve a private baseline-to-variant mapping and report original, proposed and current readings separately.
+Proposed `/mixtry <proposal_id>` explicitly requests a preview. Recheck P04, call `console_audition.audition_change` with an anchored session and expected target. Allow at most two uncached captures and three blind turns. Verify restoration before exposing either verdict or controls. Measure the same original window before matching for level and peak guardrails. Use matched audio for preference. Preserve a private baseline-to-variant mapping and report original, proposed and current readings separately.
 
 Use `slots['audition']`, existing token, Hear, Keep and Revert. Respect expiry, verify project and readback, and allow one named native Undo. Default recommendation is leave unchanged for tie, disagreement, missing evidence or guardrail failure. Distinguish a producer's manual choice from the model's. Block Keep on invalid state. Test preview failure, delayed history, stale token, rounding, automated knob, cancellation at each step, failed restoration and lost Keep response. Live gate in a disposable project with a real plugin: baseline, preview, restored readback, Keep, one native Undo, baseline again. Inspect saved plugin state only on an explicitly approved disposable copy. Never save the source.
 
 ### P06. Check a change across sections
 
-Extend `song_scout.check` by extracting reusable per-window trial creation. Proposed `/mixcheck` accepts one proposal and up to three disjoint windows. At most six captures and one blind turn for three separately shuffled pairs. Keep the proposed setting and initial baseline identical. Refresh only confirmed post-restore stamps. Collect each result before revealing any order. Reject a stale or incomplete set.
+Extend `song_scout.check` by extracting reusable per-window trial creation. Proposed `/mixcheck` accepts one proposal and up to three disjoint windows. At most six captures and three blind turns covering up to three separately shuffled pairs. Keep the proposed setting and initial baseline identical. Refresh only confirmed post-restore stamps. Collect each result before revealing any order. Reject a stale or incomplete set.
 
 Recommend a global change only with at least two decisive wins, no losses, no failed technical guardrail and all requested evidence retrieved. Otherwise point to a local passage or leave unchanged. Never infer an automation curve from a split result. Keep `/songcheck` advisory. For an explicit Keep route revalidate against the final session and create one current audition token with all replay handles. Test all order combinations, ties, fewer than two windows, drift after the first capture and cancellation after the last. Done when six temporary captures can produce at most one lasting edit.
 
@@ -258,7 +266,7 @@ Reduce locally by time span and issue. Separate agreement, disagreement, unsuppo
 
 ### P14. Bounded autonomous mixing
 
-Implement last in `production_run.py`. Start in recommendation-only mode. Proposed `/mixrun` freezes a goal, allowed track and FX GUIDs, parameter names and verified indices, ranges, windows, maximum cumulative changes, render budget, wall time and model turns. Present a dry plan first. Initial suggested cap is two candidate settings on one verified control, three windows, twelve preview-related renders, two blind turns and one final Keep. Account separately for any requested diagnostic work, later rechecks and external turns. Reject plans that cannot afford their worst case. Stop on no improvement, a tie, a loss in any protected window, diminishing returns, cancellation, expired state or exceeded budget. Never retry a timed-out mutation.
+Implement last in `production_run.py`. Start in recommendation-only mode. Proposed `/mixrun` freezes a goal, allowed track and FX GUIDs, parameter names and verified indices, ranges, windows, maximum cumulative changes, render budget, wall time and model turns. Present a dry plan first. Initial suggested cap is two candidate settings on one verified control, three windows, twelve preview-related renders, six blind turns and one final Keep. Account separately for any requested diagnostic work, later rechecks and external turns. Reject plans that cannot afford their worst case. Stop on no improvement, a tie, a loss in any protected window, diminishing returns, cancellation, expired state or exceeded budget. Never retry a timed-out mutation.
 
 1. Compare each candidate with the same baseline using P06. Verify restoration between candidates. If multiple qualify, use a separately budgeted direct blind comparison or ask the producer. Never rank settings solely by a model's confidence.
 2. Default to producer Keep. For an explicitly authorized automatic Keep, require qualified P02 results, approved scope, fresh P06 evidence, an independent post-Keep readback and a budgeted final verification capture. A final regression triggers only a tested, uniquely identified rollback. Block automatic mode if rollback cannot be guaranteed. Preserve the original take and a bounded change log.

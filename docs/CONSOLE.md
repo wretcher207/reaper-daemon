@@ -430,34 +430,49 @@ selection if you want the option to Keep. No song command saves the project.
 
 ### Three-stage blind listening
 
-In the development Codex panel, `/audition` and `/songcheck` use one Astra
-turn for all three stages. Each pair gets its own report.
+In the development Codex panel, `/audition` and `/songcheck` each use
+**three Astra turns**. Each turn sends the same matched audio to a fresh
+session. A song check covers up to three pairs in those three turns.
+The panel reuses the recordings, so the render count stays the same.
 
-1. **Detection.** Which passage has less bass relative to the mids? Which
-   has more congested mids, brighter treble, more stereo width, greater
-   dynamic contrast or sharper attacks? Astra answers each question and
-   gives timed observations for both halves.
-2. **Evaluation.** What did those differences do to the mix? A sharper
-   attack might help the kick cut through while making the cymbals harsh.
-3. **Preference.** Which passage serves the listening priority, and why?
-   A preference needs at least one reported difference. You can still
-   disagree and make your own Keep decision after a valid audition.
+1. **Detection.** Astra answers one question by ear. For the default
+   balance check it picks the passage with less bass relative to the
+   mids or reports a tie. Measurements stay hidden during this turn.
+2. **Evaluation.** A second session hears the pairs and sees the detection
+   results, timed observations and local measurements. It explains what
+   changed in the mix and any tradeoffs without picking a winner.
+3. **Preference.** A third session hears the pairs, sees the evidence
+   and evaluation, then makes a choice for your priority. A preference
+   requires an audible difference in the first turn.
 
-**No audible difference** means all six answers were the same for both
-halves. **No preference** means Astra heard a difference and found no
-winner. **Inconclusive** means the evidence was unclear. A missing clip
-or contradictory verdict stops the review and withholds Keep.
+The report shows the first reading minus the second. For bass, a negative
+value means the first passage has less bass relative to the mids. A
+discrepancy is a reason to listen again. A small numerical difference can
+be inaudible. **No audible difference** refers to the requested cue.
+**No preference** means Astra heard a difference and found no winner.
+**Inconclusive** means the evidence was unclear.
 
-The default priority is tonal balance and clarity. To change it for one
-review, append a fifth field to either command.
+A missing recording, invalid result or cancellation stops the sequence.
+The panel withholds Keep and never retries automatically. You decide
+whether to Keep after a valid audition. Your taste profile stays local.
+
+Append an optional fifth field to set the priority for either command.
 
 ```text
 /audition Bass - stem | Parallax X | EQ 1500 Hz | +3.0 dB | focus=punch
 ```
 
-Use `focus=balance`, `focus=punch`, `focus=weight`, `focus=space` or
-`focus=dynamics`. The priority applies to the preference question. Your
-taste profile stays local. Pair 1 is the first window in a song check.
+| Priority | Detection question | Local comparison |
+| --- | --- | --- |
+| `balance` (default) or `weight` | Which has less bass? | 30 to 150 Hz relative to 400 to 2,000 Hz |
+| `mids` | Which has more congested mids? | 200 to 400 Hz relative to 400 to 2,000 Hz |
+| `treble` | Which sounds brighter? | 4 to 12 kHz relative to 400 to 2,000 Hz |
+| `space` | Which sounds wider? | Side power relative to total power |
+| `punch` | Which has sharper attacks? | Peak level relative to RMS |
+| `dynamics` | Which has more contrast? | Spread of short-term RMS levels |
+
+These numbers are clues. A larger peak relative to RMS, for example,
+doesn't establish that the drums sound punchier.
 
 ### Audition one gain change
 

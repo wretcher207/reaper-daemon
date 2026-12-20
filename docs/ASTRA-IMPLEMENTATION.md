@@ -118,7 +118,7 @@ and Keep if either sample peak reaches -0.1 dBFS or integrated loudness
 changes by more than 1.5 LU. These are conservative trial thresholds.
 Sample peaks do not measure true peaks.
 
-The listener callback receives a blind folder, neutral question and
+The controller calls the listener three times, each with a fresh blind folder, stage-specific question and
 cancellation event. It must retrieve the staged pair and return raw JSON.
 The controller owns the one-use receipt and validation. Do not prepare a
 second receipt in the callback. Only a low-uncertainty preference for the
@@ -138,7 +138,7 @@ Keep the original project and its saved state untouched.
 Run `python -m tools.mix_check /mixcheck` with the P05 dependencies. Three
 generated passages start at 12, 24 and 36 seconds. Bass timing and level
 vary by passage. The proposed gain cut stays at 0.5 dB. A scripted listener
-retrieves all three pairs and returns three ties in one response. Expect
+retrieves all three pairs on each of three turns and finishes with three ties. Expect
 six simulated captures, no recommendation to change the mix and no edits.
 The script discards the temporary files at exit.
 
@@ -486,7 +486,7 @@ goal, session and project identity, revision, target GUIDs, indices,
 names, original value, exact allowed values, dB limit, evidence,
 passages, expiry, wall time and action limits. A changed plan cannot
 start. The initial cap is two settings, three protected passages,
-twelve preview captures and two blind reviews. No diagnostic renders
+twelve preview captures and six blind turns across two reviews. No diagnostic renders
 or follow-up turns are included.
 
 The fixture compares a 0.5 dB cut and boost on one bass EQ band against
@@ -496,7 +496,7 @@ checks. The controller checks the restored display, normalized value
 and baseline recording hashes. It stops if a preview repeats the
 original or a previous candidate. A tie, loss, uncertain preference or
 unsafe measurement in any protected passage stops the run without
-retaining a change. The demo uses six captures and one scripted review.
+retaining a change. The demo uses six captures and three scripted turns.
 Two qualifying settings go back to the producer for a decision. There
 is no confidence ranking or additional listening turn.
 

@@ -6,11 +6,28 @@ import subprocess
 import sys
 import threading
 import wave
+from pathlib import Path
 
 import pytest
 import production_review as reviews
 
 import console_codex as adapter
+
+
+def staged_response(argv):
+    schema = Path(argv[argv.index('--output-schema')+1])
+    obj = response(blind=True)
+    fields = json.loads(schema.read_text())['properties']['results']['items']['properties']
+    row = obj['results'][0]
+    if 'evaluation' in fields:
+        obj['schema_version'] = 3
+        row.pop('choice')
+        row['evaluation'] = 'The second has clearer attacks.'
+    elif 'reason' in fields:
+        obj['schema_version'] = 3
+        row.update(outcome='preferred', reason='Clearer rhythm.')
+    assert set(fields) == set(row)
+    return obj, schema.parent
 
 
 def test_restricted_stdio():
@@ -346,16 +363,21 @@ def test_staged_commands(tmp_path, monkeypatch, cmd, valid):
             assert 'prior secret' not in request and 'private order' not in request
             assert not any('tools.get_' in a for a in argv)
             assert 'tools.listen_excerpt' in ' '.join(argv)
-            assert reviews.FOCUS['punch'] in request
-            assert all(cue in request for cue in reviews.CUES.values())
+            assert (reviews.FOCUS['punch'] in request) == (len(calls) == 3)
             assert 'REAPER_MCP_NO_INSTRUCTIONS' in ' '.join(argv)
-            assert '--output-schema' in argv
-            assert json.loads((folder/'answer-schema.json').read_text()) == reviews.blind_schema(comparison=True)
-        obj = comparison_response() if blind else response(pair=pair)
+            assert ('crest_db' in request) == (len(calls) > 1)
+            if len(calls) == 1:
+                assert 'sharper transient attacks' in request and 'less bass' not in request
+            if len(calls) == 3:
+                assert 'The second has clearer attacks.' in request
+            obj, current = staged_response(argv)
+        else:
+            obj = response(pair=pair)
+            current = folder if len(calls) == 1 else tmp_path/'follow'
         if cmd == '/scout' and len(calls) == 1:
             obj['pick'] = 0
         if valid:
-            fetch(monkeypatch, folder if len(calls) == 1 else tmp_path/'follow')
+            fetch(monkeypatch, current)
         return json.dumps(obj)
     monkeypatch.setattr(console_listening, 'handle', handle)
     monkeypatch.setattr(song_scout, 'follow', follow)
@@ -363,7 +385,7 @@ def test_staged_commands(tmp_path, monkeypatch, cmd, valid):
     monkeypatch.setattr(adapter, 'emit', lambda **kw: output.append(kw))
     adapter.turn([], cmd, history, threading.Event(), slots)
     assert output[-1]['is_error'] is not valid
-    assert len(calls) == (2 if valid and cmd == '/scout' else 1)
+    assert len(calls) == (3 if blind and valid else 2 if valid and cmd == '/scout' else 1)
     assert ('keep-token' in str(output)) == (valid and cmd == '/audition')
     assert ('audition' in slots) == (valid and cmd == '/audition')
     assert len(history) == (2 if valid and not blind else 1)
@@ -392,12 +414,12 @@ def test_no_publication_or_control_from_invalid_answer(tmp_path, monkeypatch, mo
         slots['audition'] = dict(folder=folder, summary='secret', token='token-1')
         return folder, 'balance'
     def exchange(argv, request, stop):
-        fetch(monkeypatch, folder)
-        obj = comparison_response()
-        if mode == 'unsupported':
-            obj['results'][0]['detection']['bass'] = 'same'
+        obj, current = staged_response(argv)
+        fetch(monkeypatch, current)
+        if mode == 'unsupported' and current == folder:
+            obj['results'][0]['choice'] = 'tie'
         if mode == 'legacy':
-            obj = response(blind=True)
+            obj = comparison_response()
         if mode == 'malformed':
             return 'private raw /keep'
         if mode == 'cancel':

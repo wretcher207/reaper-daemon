@@ -161,6 +161,9 @@ a passage and up to three tracks, then type `/diagnose` followed by a question.
 The panel captures the master and each stem before asking Astra to listen.
 To [audition one gain change](docs/CONSOLE.md#audition-one-gain-change),
 use `/audition`. Hear plays the matched pair. You choose Keep or Revert.
+In the development checkout, `/audition` and `/songcheck` each use
+[three Astra turns](docs/CONSOLE.md#three-stage-blind-listening). The panel
+measures the same audio locally and flags disagreements with the listener.
 
 ## Docs
 

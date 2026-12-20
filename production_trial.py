@@ -1,4 +1,4 @@
-"""One proposal, up to three bounded master pairs, one blind review. No live command."""
+"""One proposal, up to three bounded master pairs, three blind turns. No live command."""
 from copy import deepcopy
 from dataclasses import asdict, replace
 import hashlib
@@ -10,6 +10,7 @@ import console_listening as listening
 from listening_session import snapshot
 from production_mix import _settings
 import production_review as review
+import production_comparison as comparison
 import song_scout
 
 
@@ -101,6 +102,16 @@ def _exclusive(slots, cancel, operation, *args):
         slots.pop('mix_busy', None)
 
 
+def _compare(guard, send, cancel, listen):
+    def check():
+        _active(guard.proposal, cancel)
+        guard.check_audio()
+        _baseline(send, guard.session, guard.proposal)
+
+    verdict, guard.sources = comparison.run(guard.sources, 'balance', cancel, listen, check)
+    return verdict
+
+
 def _run(planner, proposal_id, slots, send, cancel, listen, say):
     p, session = planner.take_preview(send, proposal_id)
     trial, result = capture_pair(p, session, send, cancel, say)
@@ -109,14 +120,12 @@ def _run(planner, proposal_id, slots, send, cancel, listen, say):
     sources = review.prepare(trial['folder'], blind=True, count=1)
     guard = _Guard(trial, p, sources)
     _active(p, cancel)
-    raw = listen(trial['folder'], review.comparison_request(sources), cancel)
-    _active(p, cancel)
-    verdict = review.validate(raw, sources, blind=True, comparison=True)
+    verdict = _compare(guard, send, cancel, listen)
     guard.before_keep(send, trial['change'])
     _active(p, cancel)
     row = verdict.results[0]
     edited = ('first', 'second')[trial['edited']-1]
-    result.update(reviews=1, **row)
+    result.update(reviews=len(comparison.STAGES), **row)
     if row['choice'] == edited and row['uncertainty'] == 'low':
         result['recommendation'] = 'consider proposed setting'
     if 'audition' in slots:
@@ -249,9 +258,7 @@ def _check_windows(planner, proposal_id, rows, slots, send, cancel, listen, say,
     guard = _Guard(final, p, sources, replays=replays, selection=ctx['time_selection'])
     guard.check_audio()
     _active(p, cancel)
-    raw = listen(folder, review.comparison_request(sources), cancel)
-    _active(p, cancel)
-    verdict = review.validate(raw, sources, blind=True, comparison=True)
+    verdict = _compare(guard, send, cancel, listen)
     guard.before_keep(send, final['change'])
     _active(p, cancel)
     wins = losses = 0
@@ -264,7 +271,7 @@ def _check_windows(planner, proposal_id, rows, slots, send, cancel, listen, say,
         elif choice not in ('tie', edited):
             losses += 1
         result.update(row)
-    report.update(wins=wins, losses=losses, reviews=1)
+    report.update(wins=wins, losses=losses, reviews=len(comparison.STAGES))
     _active(p, cancel)
     if wins >= 2 and not losses:
         report['recommendation'] = 'consider global change'
