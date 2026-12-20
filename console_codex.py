@@ -207,22 +207,29 @@ def exchange(argv, request, cancel, *, stream=False):
 
 
 def review_staged(folder, question, cancel, *, blind=False, count=None, survey=False,
-                  executables=None, history=()):
+                  executables=None, history=(), comparison=False):
     if cancel.is_set():
         raise InterruptedError
     sources = reviews.prepare(folder, blind=blind, count=count)
-    request = question if blind else chat_request(question, history)
-    request += reviews.instructions(sources, blind=blind, survey=survey)
+    if comparison:
+        if not blind or survey:
+            raise reviews.ReviewError('Expected a blind comparison.')
+        request = reviews.comparison_request(sources, question)
+    else:
+        request = question if blind else chat_request(question, history)
+        request += reviews.instructions(sources, blind=blind, survey=survey)
     exe, python = executables or sys.argv[1:3]
     argv = command(exe, python, folder, blind=blind)
-    if blind and executables:
+    if comparison:
+        argv[-1:-1] = ['-c', 'mcp_servers.reaper.env.REAPER_MCP_NO_INSTRUCTIONS="1"']
+    if blind and (executables or comparison):
         schema = folder / 'answer-schema.json'
-        schema.write_text(json.dumps(reviews.blind_schema()), encoding='utf8')
+        schema.write_text(json.dumps(reviews.blind_schema(comparison=comparison)), encoding='utf8')
         argv[-1:-1] = ['--output-schema', str(schema)]
     text = exchange(argv, request, cancel)
     if cancel.is_set():
         raise InterruptedError
-    verdict = reviews.validate(text, sources, blind=blind, survey=survey)
+    verdict = reviews.validate(text, sources, blind=blind, survey=survey, comparison=comparison)
     if cancel.is_set():
         raise InterruptedError
     return verdict
@@ -272,7 +279,7 @@ def _listening(prompt, cmd, slots, cancel, history):
     if trial:
         if folder != trial['folder']:
             raise reviews.ReviewError('Wrong trial folder.')
-        verdict = review_staged(folder, question, cancel, blind=True,
+        verdict = review_staged(folder, question, cancel, blind=True, comparison=True,
                                 count=len(trial.get('folders', [folder])))
         if cancel.is_set():
             raise InterruptedError

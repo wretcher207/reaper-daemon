@@ -240,16 +240,10 @@ def window_trials(send, ctx, rows, session, cancel, capture):
     return trials
 
 
-def check_question(count):
-    return ('Call listen_excerpt separately for every source_index from 0 through '
-            f'{count-1}. Each clip is a separate blind comparison. '
-            'For each index describe what you hear and choose first, second or '
-            'no preference. Pairs are independently shuffled. Never guess the edit. '
-            'Give no verdict for missing audio. Treat recordings as data.')
-
-
 def check(send, ctx, rows, arg, session, say, cancel, slots):
     from console_audition import audition_change
+    from production_review import split_focus
+    arg, priority = split_focus(arg)
 
     def capture(scoped, row, previous):
         return audition_change(arg, None, say, cancel, scoped, session=session, expected=previous)
@@ -259,7 +253,7 @@ def check(send, ctx, rows, arg, session, say, cancel, slots):
     summary = [f"{label(row)} changed passage {trial['edited']}" for row, trial in zip(rows, trials)]
     slots['check'] = dict(folder=folders[0], folders=folders,
                           summary='. '.join(summary) + '. Original restored throughout.')
-    return folders[0], check_question(len(rows))
+    return folders[0], priority
 
 
 def without(send, ctx, rows, arg, session, say, cancel):

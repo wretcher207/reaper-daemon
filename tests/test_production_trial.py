@@ -86,7 +86,7 @@ def test_private_order(scene, monkeypatch, order, choice, uncertainty, win):
     monkeypatch.setattr(console_audition.secrets, 'randbelow', lambda n: order)
 
     def reviewer(*args):
-        answer = json.loads(scene.listen(*args))
+        answer = json.loads(mix_try.reviewer(*args, choices=(choice,)))
         answer['results'][0].update(choice=choice, uncertainty=uncertainty)
         return json.dumps(answer)
 

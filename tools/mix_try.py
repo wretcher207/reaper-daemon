@@ -113,9 +113,17 @@ def reviewer(folder, question, cancel, *, choices=('tie',)):
         adapter.STAGED, adapter.BLIND = saved
     observations = [dict(position=pos, start_s=0, end_s=.2, detail='Simulated attack.')
                     for pos in ('first', 'second')]
-    results = [dict(source_index=i, choice=choice, observations=observations, uncertainty='low')
-               for i, choice in enumerate(choices)]
-    return json.dumps(dict(schema_version=1, results=results))
+    from production_review import CUES
+    results = []
+    for i, choice in enumerate(choices):
+        detection = dict.fromkeys(CUES, 'same')
+        if choice != 'tie':
+            detection['attack'] = choice
+        results.append(dict(source_index=i, choice=choice, observations=observations,
+                            outcome='no_difference' if choice == 'tie' else 'preferred',
+                            detection=detection, evaluation='Simulated attack comparison.',
+                            reason='Simulated producer preference.', uncertainty='low'))
+    return json.dumps(dict(schema_version=2, results=results))
 
 
 def main():

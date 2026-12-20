@@ -424,9 +424,40 @@ comparison plays the full mix first, then the version without the track.
 It refuses mute automation. Compression and other downstream effects may
 respond differently. The blind gain check shuffles each pair independently
 and matches within 0.1 LU. Astra gets the recordings without project tools
-or chat history. Index 0 in a blind report is the first window. A split
+or chat history. A split
 decision is a reason to check a passage again. Use `/audition` on a time
 selection if you want the option to Keep. No song command saves the project.
+
+### Three-stage blind listening
+
+In the development Codex panel, `/audition` and `/songcheck` use one Astra
+turn for all three stages. Each pair gets its own report.
+
+1. **Detection.** Which passage has less bass relative to the mids? Which
+   has more congested mids, brighter treble, more stereo width, greater
+   dynamic contrast or sharper attacks? Astra answers each question and
+   gives timed observations for both halves.
+2. **Evaluation.** What did those differences do to the mix? A sharper
+   attack might help the kick cut through while making the cymbals harsh.
+3. **Preference.** Which passage serves the listening priority, and why?
+   A preference needs at least one reported difference. You can still
+   disagree and make your own Keep decision after a valid audition.
+
+**No audible difference** means all six answers were the same for both
+halves. **No preference** means Astra heard a difference and found no
+winner. **Inconclusive** means the evidence was unclear. A missing clip
+or contradictory verdict stops the review and withholds Keep.
+
+The default priority is tonal balance and clarity. To change it for one
+review, append a fifth field to either command.
+
+```text
+/audition Bass - stem | Parallax X | EQ 1500 Hz | +3.0 dB | focus=punch
+```
+
+Use `focus=balance`, `focus=punch`, `focus=weight`, `focus=space` or
+`focus=dynamics`. The priority applies to the preference question. Your
+taste profile stays local. Pair 1 is the first window in a song check.
 
 ### Audition one gain change
 

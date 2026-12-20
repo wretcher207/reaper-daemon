@@ -109,15 +109,14 @@ def _run(planner, proposal_id, slots, send, cancel, listen, say):
     sources = review.prepare(trial['folder'], blind=True, count=1)
     guard = _Guard(trial, p, sources)
     _active(p, cancel)
-    raw = listen(trial['folder'], audition.QUESTION, cancel)
+    raw = listen(trial['folder'], review.comparison_request(sources), cancel)
     _active(p, cancel)
-    verdict = review.validate(raw, sources, blind=True)
+    verdict = review.validate(raw, sources, blind=True, comparison=True)
     guard.before_keep(send, trial['change'])
     _active(p, cancel)
     row = verdict.results[0]
     edited = ('first', 'second')[trial['edited']-1]
-    result.update(reviews=1, choice=row['choice'], uncertainty=row['uncertainty'],
-                  observations=row['observations'])
+    result.update(reviews=1, **row)
     if row['choice'] == edited and row['uncertainty'] == 'low':
         result['recommendation'] = 'consider proposed setting'
     if 'audition' in slots:
@@ -250,9 +249,9 @@ def _check_windows(planner, proposal_id, rows, slots, send, cancel, listen, say,
     guard = _Guard(final, p, sources, replays=replays, selection=ctx['time_selection'])
     guard.check_audio()
     _active(p, cancel)
-    raw = listen(folder, song_scout.check_question(len(trials)), cancel)
+    raw = listen(folder, review.comparison_request(sources), cancel)
     _active(p, cancel)
-    verdict = review.validate(raw, sources, blind=True)
+    verdict = review.validate(raw, sources, blind=True, comparison=True)
     guard.before_keep(send, final['change'])
     _active(p, cancel)
     wins = losses = 0
@@ -264,7 +263,7 @@ def _check_windows(planner, proposal_id, rows, slots, send, cancel, listen, say,
             result['recommendation'] = 'consider proposed setting'
         elif choice not in ('tie', edited):
             losses += 1
-        result.update(choice=choice, uncertainty=row['uncertainty'], observations=row['observations'])
+        result.update(row)
     report.update(wins=wins, losses=losses, reviews=1)
     _active(p, cancel)
     if wins >= 2 and not losses:

@@ -117,6 +117,17 @@ instead of a summary. An unavailable source stops the review. The proposal
 parser accepts only supplied candidate and evidence IDs. Its first production
 caller belongs to P04.
 
+Blind gain auditions and song checks use the
+[three-stage review](CONSOLE.md#three-stage-blind-listening) in one turn.
+Version 2 adds six directional answers in `detection`, a mix `evaluation`,
+an `outcome` and a preference `reason` to each result. The controller validates
+these against `choice` and renders the report before revealing the edit order.
+Offline mix trials use the same validation and retain those fields per window.
+A directional answer describes a property of the audio. Either passage can
+still win. Validation checks structure and consistency. It cannot establish
+listening accuracy. Archived single-question benchmarks retain version 1
+and their existing implementation fingerprint checks.
+
 Run [adapter tests](../tests/test_console_codex.py) for process failure,
 cancellation and routing. The [archived-pair test](../tests/test_production_evidence.py)
 uses a real local MCP subprocess and simulated model output. Check actual

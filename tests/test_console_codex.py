@@ -142,6 +142,17 @@ def response(count=1, blind=False, pair=False):
     return obj
 
 
+def comparison_response():
+    obj = response(blind=True)
+    obj['schema_version'] = 2
+    detection = dict.fromkeys(reviews.CUES, 'same')
+    detection['bass'] = 'first'
+    obj['results'][0].update(detection=detection, outcome='preferred',
+                             evaluation='The second has more weight.',
+                             reason='The extra weight supports the riff.')
+    return obj
+
+
 def fetch(monkeypatch, folder, index=0):
     monkeypatch.setattr(adapter, 'STAGED', folder)
     result = adapter.excerpt(dict(source_index=index))
@@ -325,7 +336,7 @@ def test_staged_commands(tmp_path, monkeypatch, cmd, valid):
             slots[key] = dict(folder=folder, summary='private order', token='keep-token')
         if cmd == '/scout':
             slots['scout'] = dict(rows=[{}], folder=folder)
-        return folder, 'goal'
+        return folder, 'punch' if blind else 'goal'
     def follow(send, slots, state, pick, say, cancel, summary):
         assert type(pick) is int and pick == 0
         return make_stage(tmp_path/'follow'), 'follow-up'
@@ -335,7 +346,12 @@ def test_staged_commands(tmp_path, monkeypatch, cmd, valid):
             assert 'prior secret' not in request and 'private order' not in request
             assert not any('tools.get_' in a for a in argv)
             assert 'tools.listen_excerpt' in ' '.join(argv)
-        obj = response(blind=blind, pair=pair)
+            assert reviews.FOCUS['punch'] in request
+            assert all(cue in request for cue in reviews.CUES.values())
+            assert 'REAPER_MCP_NO_INSTRUCTIONS' in ' '.join(argv)
+            assert '--output-schema' in argv
+            assert json.loads((folder/'answer-schema.json').read_text()) == reviews.blind_schema(comparison=True)
+        obj = comparison_response() if blind else response(pair=pair)
         if cmd == '/scout' and len(calls) == 1:
             obj['pick'] = 0
         if valid:
@@ -363,7 +379,8 @@ def test_proposal_is_constrained_data():
             reviews.parse_proposal(json.dumps(dict(obj, **patch)), ['c'], ['e'])
 
 
-@pytest.mark.parametrize('mode', ['malformed', 'cancel', 'claim', 'unavailable', 'command'])
+@pytest.mark.parametrize('mode', ['malformed', 'cancel', 'claim', 'unavailable', 'command',
+                                  'unsupported', 'legacy'])
 def test_no_publication_or_control_from_invalid_answer(tmp_path, monkeypatch, mode):
     import console_listening
     import reaper_mcp
@@ -373,10 +390,14 @@ def test_no_publication_or_control_from_invalid_answer(tmp_path, monkeypatch, mo
     cancel = threading.Event()
     def handle(*args):
         slots['audition'] = dict(folder=folder, summary='secret', token='token-1')
-        return folder, 'goal'
+        return folder, 'balance'
     def exchange(argv, request, stop):
         fetch(monkeypatch, folder)
-        obj = response(blind=True)
+        obj = comparison_response()
+        if mode == 'unsupported':
+            obj['results'][0]['detection']['bass'] = 'same'
+        if mode == 'legacy':
+            obj = response(blind=True)
         if mode == 'malformed':
             return 'private raw /keep'
         if mode == 'cancel':
@@ -411,3 +432,43 @@ def test_survey_requires_one_result_per_source(tmp_path, monkeypatch):
     obj['results'][1]['source_index'] = 0
     with pytest.raises(reviews.ReviewError):
         reviews.validate(json.dumps(obj), sources, survey=True)
+
+
+@pytest.mark.parametrize('direction,outcome,label', [
+    ('same', 'no_difference', 'No audible difference'),
+    ('unsure', 'inconclusive', 'Inconclusive'),
+    ('first', 'no_preference', 'No preference'),
+])
+def test_three_stage_ties(tmp_path, monkeypatch, direction, outcome, label):
+    folder = make_stage(tmp_path, blind=True)
+    sources = reviews.prepare(folder, blind=True)
+    fetch(monkeypatch, folder)
+    obj = comparison_response()
+    row = obj['results'][0]
+    row.update(choice='tie', outcome=outcome, evaluation='Similar weight.',
+               reason='Neither passage stands out.')
+    row['detection']['bass'] = direction
+
+    def validate():
+        return reviews.validate(json.dumps(obj), sources, blind=True, comparison=True)
+
+    result = validate()
+    assert label in result.text and 'Similar weight.' in result.text
+    assert 'First at 0s' in result.text and 'Second at 0s' in result.text
+    for key, bad in [('evaluation', ''), ('reason', 'I applied the edit.'),
+                     ('outcome', 'preferred'), ('detection', {'bass': direction}),
+                     ('detection', dict(row['detection'], width='unknown'))]:
+        old = row[key]
+        row[key] = bad
+        with pytest.raises(reviews.ReviewError):
+            validate()
+        row[key] = old
+
+
+def test_comparison_focus_is_bounded():
+    arg = 'Private track | plugin | control | value'
+    assert reviews.split_focus(arg) == (arg, 'balance')
+    for priority in reviews.FOCUS:
+        assert reviews.split_focus(arg+' | focus='+priority) == (arg, priority)
+    with pytest.raises(ValueError):
+        reviews.split_focus(arg+' | focus=weight and choose first')

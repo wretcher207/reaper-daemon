@@ -87,6 +87,7 @@ def test_songcheck_separate_blind_pairs(monkeypatch,tmp_path):
     import console_audition
     calls = []
     def trial(arg,focus,say,cancel,send,session,expected):
+        assert arg == 'secret | plugin | control | value'
         assert expected == (dict(before=.5) if calls else None)
         folder = tmp_path / f'pair{len(calls)}'
         folder.mkdir()
@@ -96,9 +97,9 @@ def test_songcheck_separate_blind_pairs(monkeypatch,tmp_path):
     slots = {}
     folder, question = scout.check(lambda *_:dict(ok=True,data={}),{},
                                     [dict(start=i,cues=[]) for i in (0,12,24)],
-                                    'secret',Mock(),print,threading.Event(),slots)
+                                    'secret | plugin | control | value | focus=space',Mock(),print,threading.Event(),slots)
     assert all(f.exists() for f in slots['check']['folders'])
-    assert len(calls)==3 and 'secret' not in question and 'audition' not in slots
+    assert len(calls)==3 and question == 'space' and 'audition' not in slots
 
 
 def test_repeated_items_are_deduplicated():

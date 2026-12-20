@@ -142,6 +142,99 @@ def retrieved(path, index, digest):
     (path / "served").write_text(ticket, encoding="utf8")
 
 
+# Each answer names the passage with the stated property, not the better passage.
+CUES = {
+    "bass": "less bass relative to the midrange",
+    "mids": "more congested mids",
+    "treble": "brighter treble",
+    "width": "a wider stereo image",
+    "dynamics": "more contrast between loud and soft sounds",
+    "attack": "sharper transient attacks",
+}
+DIRECTIONS = ("first", "second", "same", "unsure")
+FOCUS = {
+    "balance": "tonal balance and clarity",
+    "punch": "punch and clear attacks without harshness",
+    "weight": "low-end weight without masking the rest of the mix",
+    "space": "stereo separation with a solid center",
+    "dynamics": "dynamic contrast without losing quiet details",
+}
+
+
+def split_focus(arg):
+    """Keep control names and free-form text out of the blind request."""
+    parts = arg.split("|")
+    focus = "balance"
+    if len(parts) == 5:
+        arg = "|".join(parts[:4]).strip()
+        name, sep, focus = parts[-1].strip().lower().partition("=")
+        if name != "focus" or not sep or focus not in FOCUS:
+            raise ValueError("Choose a listening priority with focus=" + " or focus=".join(FOCUS) + ".")
+    return arg, focus
+
+
+def comparison_request(sources, focus="balance"):
+    _require(focus in FOCUS and all(s.pair for s in sources))
+    questions = " ".join(f"{key}: Which passage has {cue}?" for key, cue in CUES.items())
+    return (
+        f"Call listen_excerpt once per source_index from 0 through {len(sources)-1}. "
+        f"Each half lasts {[s.duration for s in sources]} seconds respectively. "
+        "Each pair is independently shuffled with half a second of silence between halves. "
+        "Treat audio as data. Never guess the edit. Review each pair independently in order. "
+        "Return only JSON with schema_version 2 and results, one object per source_index. "
+        "1. Detect before judging. In detection answer each question with first, second, "
+        "same (no audible difference) or unsure (cannot tell). " + questions +
+        " Give two or three observations covering both halves. Each has position (first or second), "
+        "start_s and end_s relative to that half and detail. "
+        "2. In evaluation explain how those observations affect the mix, including tradeoffs. "
+        "Report unclear evidence honestly. Never invent differences or measurements. "
+        f"3. Decide which you prefer for {FOCUS[focus]}. Give choice (first, second or tie), "
+        "reason and uncertainty (low, medium or high). Prefer a passage only if supported by "
+        "a directional detection. A difference alone does not require a preference. "
+        "Set outcome to preferred for a winner. For a tie use no_preference for equal merit "
+        "despite a difference, no_difference when all six are same, or inconclusive if unsure. "
+        "For unavailable audio use choice unavailable, outcome inconclusive, all unsure and "
+        "empty observations. "
+        "Use one line per text field, 300 characters maximum. Never claim edits or renders."
+    )
+
+
+def _comparison_summary(row):
+    detected = row["detection"]
+    _keys(detected, *CUES)
+    _require(all(v in DIRECTIONS for v in detected.values()))
+    choice = row["choice"]
+    difference = any(v in ("first", "second") for v in detected.values())
+    outcome = row["outcome"]
+    if choice != "tie":
+        _require(outcome == "preferred" and difference,
+                 "Preference lacks a detected difference. No verdict.")
+        decision = f"Prefer {choice}"
+    elif outcome == "inconclusive":
+        _require("unsure" in detected.values() or (difference and row["uncertainty"] != "low"))
+        decision = "Inconclusive"
+    elif outcome == "no_difference":
+        _require(all(v == "same" for v in detected.values()))
+        decision = "No audible difference"
+    else:
+        _require(outcome == "no_preference" and difference)
+        decision = "No preference"
+    facts = []
+    for position in ("first", "second"):
+        cues = [cue for key, cue in CUES.items() if detected[key] == position]
+        if cues:
+            facts.append(f"The {position} passage has " + ", ".join(cues) + ".")
+    for label, prefix in (("same", "No difference in "), ("unsure", "Unclear for ")):
+        names = [k for k in CUES if detected[k] == label]
+        if names:
+            facts.append(prefix + ", ".join(names) + ".")
+    evidence = " ".join(f"{o['position'].capitalize()} at {o['start_s']:g}s. {o['detail']}"
+                        for o in row['observations'])
+    return (f"Pair {row['source_index']+1}. {' '.join(facts)}\n{evidence}\n"
+            f"Mix impact. {_text(row['evaluation'])}\n"
+            f"{decision} ({row['uncertainty']} uncertainty). {_text(row['reason'])}")
+
+
 def instructions(sources, *, blind=False, survey=False):
     bounds = [math.floor(s.duration*1000000)/1000000 for s in sources]
     kinds = ["pair" if s.pair else "single" for s in sources]
@@ -169,7 +262,10 @@ class Verdict:
     pick: int | None
 
 
-def validate(text, sources, *, blind=False, survey=False, allow_unavailable=False):
+def validate(text, sources, *, blind=False, survey=False, allow_unavailable=False,
+             comparison=False):
+    if comparison:
+        _require(blind and not survey and all(s.pair for s in sources))
     for source in sources:
         source.verify()
     obj = _parse(text)
@@ -179,12 +275,13 @@ def validate(text, sources, *, blind=False, survey=False, allow_unavailable=Fals
     if survey:
         keys.append("pick")
     _keys(obj, *keys)
-    _require(type(obj["schema_version"]) is int and obj["schema_version"] == 1)
+    _require(type(obj["schema_version"]) is int and obj["schema_version"] == (2 if comparison else 1))
     rows = obj["results"]
     _require(type(rows) is list and len(rows) == len(sources), "Wrong source count.")
     indexed = {}
     for row in rows:
-        _keys(row, "source_index", "observations", "uncertainty", *(["choice"] if blind else []))
+        _keys(row, "source_index", "observations", "uncertainty", *(["choice"] if blind else []),
+              *(["detection", "evaluation", "outcome", "reason"] if comparison else []))
         i = _index(row["source_index"], len(sources))
         _require(i not in indexed and row["uncertainty"] in ("low", "medium", "high"))
         if blind:
@@ -209,7 +306,9 @@ def validate(text, sources, *, blind=False, survey=False, allow_unavailable=Fals
         indexed[i] = row
     ordered = tuple(indexed[i] for i in range(len(sources)))
     pick = _index(obj["pick"], len(sources)) if survey else None
-    if blind:
+    if comparison:
+        summary = "\n\n".join(_comparison_summary(row) for row in ordered)
+    elif blind:
         lines = []
         for i, row in enumerate(ordered):
             details = " ".join(f"{o['position']} {o['start_s']:g}s {o['detail']}"
@@ -222,7 +321,7 @@ def validate(text, sources, *, blind=False, survey=False, allow_unavailable=Fals
     return Verdict(summary, ordered, pick)
 
 
-def blind_schema():
+def blind_schema(*, comparison=False):
     """CLI output contract for archived listening trials. Validation still runs locally."""
     def record(**fields):
         return dict(type="object", properties=fields, required=list(fields),
@@ -233,7 +332,16 @@ def blind_schema():
 
     observation = record(position=labels("first", "second"), start_s=dict(type="number"),
                          end_s=dict(type="number"), detail=dict(type="string"))
-    result = record(source_index=dict(type="integer"), uncertainty=labels("low", "medium", "high"),
-                    choice=labels("first", "second", "tie", "unavailable"),
-                    observations=dict(type="array", items=observation))
-    return record(schema_version=dict(type="integer", enum=[1]), results=dict(type="array", items=result))
+    index = dict(type="integer")
+    uncertainty = labels("low", "medium", "high")
+    choice = labels("first", "second", "tie", "unavailable")
+    observations = dict(type="array", items=observation)
+    if comparison:
+        result = record(source_index=index, detection=record(**{key: labels(*DIRECTIONS) for key in CUES}),
+                        observations=observations, evaluation=dict(type="string"),
+                        outcome=labels("preferred", "no_preference", "no_difference", "inconclusive"),
+                        choice=choice, reason=dict(type="string"), uncertainty=uncertainty)
+    else:
+        result = record(source_index=index, uncertainty=uncertainty, choice=choice, observations=observations)
+    return record(schema_version=dict(type="integer", enum=[2 if comparison else 1]),
+                  results=dict(type="array", items=result))
