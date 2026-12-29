@@ -1614,6 +1614,38 @@ eq(#envelopes["{L}"].points, 2, "seed point plus written point remain")
 eq(envelopes["{L}"].points[1].time, 0, "REAPER seed point survives the write")
 eq(envelopes["{L}"].points[2].value, 0.75, "written point follows the seed")
 
+-- #46: the caller owns time zero on creation, even without a range.
+do
+  local old_qn = reaper.TimeMap2_timeToQN
+  reaper.TimeMap2_timeToQN = function(_, t) return 2 * t end -- 120 BPM
+  for _, mode in ipairs({ "append", "explicit", "inferred" }) do
+    envelopes["{L}"] = make_fake_envelope({})
+    envelopes["{L}"].exists = false
+    local payload = write_payload({ points = {
+      { time = 0, value = 0.35 }, { time = 4, value = 0.48 },
+      { time = 8, value = 0.65 }, { time = 12, value = 0.42 },
+      { time = 15.75, value = 0.70 },
+    } })
+    payload.ranges = mode == "explicit" and { { start_time = 0, end_time = 16 } } or nil
+    payload.clear_existing_in_range = mode == "inferred"
+    local result = automation_write({ payload = payload })
+    eq(#envelopes["{L}"].points, 5, mode .. " leaves no extra seed")
+    eq(result.verification.confirmed, 5, mode .. " confirms all five points")
+    eq(result.final_hash, "fnv1a32:9f0c402e", mode .. " matches #46 reread")
+  end
+  reaper.TimeMap2_timeToQN = old_qn
+  envelopes["{L}"] = make_fake_envelope({})
+  envelopes["{L}"].exists = false
+  local payload = write_payload({ points = { { time = 0, value = 0.5 } } })
+  payload.ranges = nil
+  local same = automation_write({ payload = payload })
+  eq(same.verification.skipped, 1, "reuse an identical seed")
+  eq(#envelopes["{L}"].points, 1, "no duplicate when seed matches")
+  payload.points[1].value = 0.3
+  automation_write({ payload = payload })
+  eq(#envelopes["{L}"].points, 2, "append preserves existing user point at zero")
+end
+
 -- Multi-envelope transactions: one failing right-channel write restores the
 -- left channel too — the Phase 2 exit gate, offline.
 envelopes["{L}"] = make_fake_envelope({ { 9, 0.1 }, { 15, 0.3 } })

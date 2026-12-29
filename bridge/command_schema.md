@@ -798,10 +798,11 @@ the restoration before reporting, so the error is
 undo reverts the whole thing). An envelope the transaction created is restored
 to empty — ReaScript has neither an envelope-delete call nor an envelope-state
 setter in this build — and the error says so; one REAPER undo removes it
-outright. When the transaction creates an envelope, REAPER seeds it with a
-time-0 point at the parameter's current value; that point is kept (the
-parameter holds its current value until the first written point) and counts
-in the verified final state.
+outright. REAPER starts a new envelope with the parameter's current value at
+zero seconds. If you write a point at zero during creation, it replaces that
+default even in append mode. An identical point is reused. Otherwise the
+default stays unless a replacement range includes zero. Appending to an
+existing envelope preserves its points.
 
 The reply carries the legacy `inserted_count`, `points`, and `cleared_range`
 fields, plus the envelope state, track automation mode, `final_hash` (the

@@ -328,10 +328,7 @@ function automation.apply_prepared(prepared)
     if not envelope then error("NO_ENVELOPE: Could not create FX envelope") end
     prepared.envelope = envelope
     prepared.created = true
-    -- REAPER seeds a new envelope with a time-0 point at the parameter's
-    -- current value. It is envelope state REAPER added, not caller data: keep
-    -- it (the parameter holds its current value until the first written
-    -- point) and count it in the intended state verification proves against.
+    -- Keep defaults separate from the rollback snapshot.
     prepared.seed_points = automation.underlying_points(envelope)
   end
   prepared.mutated = true
@@ -340,14 +337,17 @@ function automation.apply_prepared(prepared)
   -- Replacement: delete preexisting in-scope points, except those the request
   -- reproduces exactly (idempotent re-apply leaves them untouched).
   local requested, skip_keys = {}, {}
+  local replace_seed = false
   for _, p in ipairs(prepared.points) do
+    if prepared.created and p.time == 0 then replace_seed = true end
     requested[automation.point_key(p, time_to_qn)] = true
   end
   local delete_indices = {}
-  if not prepared.scope.append then
-    local existing = automation.underlying_points(envelope)
+  -- Append can supersede a newly generated seed, never a user's point.
+  if not prepared.scope.append or replace_seed then
+    local existing = prepared.seed_points or automation.underlying_points(envelope)
     for _, p in ipairs(existing) do
-      if automation.point_in_scope(prepared.scope, p.time) then
+      if (replace_seed and p.time == 0) or automation.point_in_scope(prepared.scope, p.time) then
         local key = automation.point_key(p, time_to_qn)
         if requested[key] then
           skip_keys[key] = true
@@ -410,14 +410,8 @@ function automation.verify_prepared(prepared)
       .. "] did not reread back from the envelope")
   end
   local intended = {}
-  if prepared.snap.existed then
-    for _, p in ipairs(prepared.snap.points) do
-      if not prepared.deleted_lookup[p.index] then intended[#intended + 1] = p end
-    end
-  else
-    for _, p in ipairs(prepared.seed_points or {}) do
-      intended[#intended + 1] = p
-    end
+  for _, p in ipairs(prepared.seed_points or prepared.snap.points) do
+    if not prepared.deleted_lookup[p.index] then intended[#intended + 1] = p end
   end
   for _, p in ipairs(prepared.points) do
     if not prepared.skip_keys[automation.point_key(p, time_to_qn)] then
